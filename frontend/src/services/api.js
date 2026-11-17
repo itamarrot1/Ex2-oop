@@ -1,0 +1,164 @@
+import axios from 'axios';
+
+// Dynamically use the host IP/domain so both PC and mobile devices can connect
+const hostname = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+const API_BASE = `http://${hostname}:8000/api`;
+
+// Token storage helpers (supports optional "Keep me signed in" via localStorage vs sessionStorage)
+export const getActiveToken = () =>
+  (typeof window !== 'undefined'
+    ? localStorage.getItem('access_token') || sessionStorage.getItem('access_token')
+    : null);
+
+export const getRefreshToken = () =>
+  (typeof window !== 'undefined'
+    ? localStorage.getItem('refresh_token') || sessionStorage.getItem('refresh_token')
+    : null);
+
+export const setTokens = (access, refresh, rememberMe = false) => {
+  clearTokens();
+  const storage = rememberMe ? localStorage : sessionStorage;
+  storage.setItem('access_token', access);
+  storage.setItem('refresh_token', refresh);
+  if (rememberMe) {
+    localStorage.setItem('remember_me', 'true');
+  }
+};
+
+export const clearTokens = () => {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem('access_token');
+  localStorage.removeItem('refresh_token');
+  localStorage.removeItem('remember_me');
+  sessionStorage.removeItem('access_token');
+  sessionStorage.removeItem('refresh_token');
+};
+
+const api = axios.create({
+  baseURL: API_BASE,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+// Add token to requests
+api.interceptors.request.use((config) => {
+  const token = getActiveToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// Refresh token on 401
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config;
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      originalRequest._retry = true;
+      const refresh = getRefreshToken();
+      if (refresh) {
+        try {
+          const res = await axios.post(`${API_BASE}/auth/refresh/`, { refresh });
+          const isRemembered = Boolean(localStorage.getItem('remember_me'));
+          const storage = isRemembered ? localStorage : sessionStorage;
+          storage.setItem('access_token', res.data.access);
+          originalRequest.headers.Authorization = `Bearer ${res.data.access}`;
+          return api(originalRequest);
+        } catch {
+          clearTokens();
+          window.location.href = '/login';
+        }
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+// Auth
+export const login = (username, password) =>
+  api.post('/auth/login/', { username, password });
+
+export const register = (data) =>
+  api.post('/auth/register/', data);
+
+export const getMe = () => api.get('/auth/me/');
+
+// Dashboard
+export const getDashboard = () => api.get('/dashboard/');
+
+// Courses
+export const getCourses = () => api.get('/courses/');
+export const getAvailableCourses = () => api.get('/courses/available/');
+export const createCourse = (data) => api.post('/courses/', data);
+export const getCourseStudents = (courseId) => api.get(`/courses/${courseId}/students/`);
+export const enrollStudent = (courseId, data) => api.post(`/courses/${courseId}/enroll/`, data);
+export const selfEnroll = (courseId) => api.post(`/courses/${courseId}/enroll/`);
+export const unenrollStudent = (courseId, data) => api.post(`/courses/${courseId}/unenroll/`, data);
+
+// Attendance
+export const getAttendance = (courseId) =>
+  api.get(`/attendance/${courseId ? `?course_id=${courseId}` : ''}`);
+export const startAttendanceSession = (courseId) =>
+  api.post('/attendance/start-session/', { course_id: courseId });
+export const signAttendanceSound = (token) =>
+  api.post('/attendance/sign-sound/', { token });
+export const manualAttendance = (data) =>
+  api.post('/attendance/manual/', data);
+export const getAttendanceSheet = (courseId, date) => {
+  let url = `/attendance/sheet/${courseId}/`;
+  if (date) url += `?date=${date}`;
+  return api.get(url);
+};
+export const exportAttendanceCSVUrl = (courseId) =>
+  `${API_BASE}/attendance/export/${courseId}/`;
+export const downloadAttendanceCSV = async (courseId, courseCode) => {
+  const token = getActiveToken();
+  const response = await fetch(`${API_BASE}/attendance/export/${courseId}/`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const blob = await response.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `attendance_${courseCode || courseId}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+};
+
+// Assignments
+export const getAssignments = (courseId) =>
+  api.get(`/assignments/${courseId ? `?course_id=${courseId}` : ''}`);
+export const createAssignment = (data) => api.post('/assignments/', data);
+export const getAssignment = (id) => api.get(`/assignments/${id}/`);
+
+// Submissions
+export const getSubmissions = (assignmentId) =>
+  api.get(`/submissions/${assignmentId ? `?assignment_id=${assignmentId}` : ''}`);
+export const createSubmission = (data) => api.post('/submissions/', data);
+export const triggerSubmissionReview = (submissionId) =>
+  api.post(`/submissions/${submissionId}/trigger_review/`);
+export const compareSubmissions = (assignmentId) =>
+  api.get(`/submissions/compare/${assignmentId}/`);
+
+// Polls
+export const getPolls = (courseId) =>
+  api.get(`/polls/${courseId ? `?course_id=${courseId}` : ''}`);
+export const createPoll = (data) => api.post('/polls/', data);
+export const respondToPoll = (pollId, selectedOption) =>
+  api.post(`/polls/${pollId}/respond/`, { selected_option: selectedOption });
+
+// Lecture Summaries
+export const getSummaries = (courseId) =>
+  api.get(`/summaries/${courseId ? `?course_id=${courseId}` : ''}`);
+export const createSummary = (data) => api.post('/summaries/', data);
+export const generateSummary = (data) => api.post('/summaries/generate/', data);
+
+// Comments
+export const getComments = (courseId) =>
+  api.get(`/comments/${courseId ? `?course_id=${courseId}` : ''}`);
+export const createComment = (data) => api.post('/comments/', data);
+
+export default api;
