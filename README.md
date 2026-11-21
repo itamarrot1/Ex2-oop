@@ -5,84 +5,103 @@
 
 ---
 
-## ⚡ How to Run the Project (Super Easy!)
+## ⚡ How to Run the Project
 
-You can start the entire project in **1 click** or with two simple terminal commands:
+The app runs as two servers that work together:
 
-### 🟢 Method 1: The Easiest Way (1-Click on Windows)
-Just **double-click** the file:
-```
-run_all.bat
-```
-*(Located in the project root folder)*
+| Server | Port | Role |
+|---|---|---|
+| **Django** (backend) | `8000` | API + database |
+| **Vite** (frontend) | `3000` | Serves the React app over **HTTPS** and forwards every `/api` request to Django |
 
-**What this does automatically:**
-1. Starts the **Django Backend** on `http://localhost:8000` (applies database migrations automatically).
-2. Starts the **React Frontend** on `http://localhost:3000`.
-3. Opens your browser automatically to `http://localhost:3000`.
+You only ever open port **3000** in the browser. Vite passes API calls to Django inside your computer, so the phone never talks to port 8000 directly.
 
----
+> **Why HTTPS?** Browsers only allow microphone access on HTTPS pages (or on `localhost`).
+> The sound check-in needs the phone's microphone, so the dev server uses a local self-signed certificate.
 
-### 💻 Method 2: Manual Terminal Commands (Step-by-Step)
+Open **two terminals** from the project root folder.
 
-If you prefer running from PowerShell or Command Prompt, open **two separate terminal windows**:
-
-#### 🔹 Terminal 1: Start the Backend (Django)
+### 🔹 Terminal 1: Backend (Django)
 ```powershell
-# 1. Go into the project directory
-cd "c:\Users\AMIR\Documents\איתמר\Ex2_oop"
-
-# 2. Activate the Python virtual environment
 .\venv\Scripts\Activate.ps1
-
-# 3. Go to the backend folder and start Django
 cd backend
 python manage.py migrate
-python manage.py runserver 8000
+python manage.py runserver 0.0.0.0:8000
 ```
-*(Backend runs at: `http://localhost:8000/api/`)*
 
-#### 🔹 Terminal 2: Start the Frontend (React + Vite)
+### 🔹 Terminal 2: Frontend (Vite)
 ```powershell
-# 1. Go into the frontend folder
-cd "c:\Users\AMIR\Documents\איתמר\Ex2_oop\frontend"
-
-# 2. Start the React server
-npm run dev -- --port 3000 --host
+cd frontend
+npm run dev
 ```
-*(Frontend runs at: `http://localhost:3000`)*
+Port, HTTPS and the `/api` proxy are configured in [`frontend/vite.config.js`](frontend/vite.config.js), so no extra flags are needed.
+
+### 🔹 Open the app
+Go to **`https://localhost:3000`** (note: **https**).
+
+The first time, the browser warns about the certificate, because it was created locally rather than by a known authority. The connection is still encrypted. Click **Advanced → Proceed to localhost**.
 
 ---
 
-## 📱 How to Run on Your Phone (Teacher on PC + Student on Phone)
+## 📱 Using the App on a Phone (Lecturer on PC + Student on Phone)
 
-You can run the teacher dashboard on your computer and open the student app on your smartphone over your local Wi-Fi:
+There are two ways to reach the app from a phone. **The tunnel is recommended**, especially for demos in class.
 
-1. **Connect both devices:** Make sure your computer and phone are connected to the **same Wi-Fi network**.
-2. **Start the application on your computer:**
-   - Double click `run_all.bat`.
-3. **On your Computer (Teacher):**
-   - Open browser at `http://localhost:3000`.
-   - Log in as **Lecturer**: `lecturer1` / `password123`.
-   - Go to **I2SE** ➔ **📋 Sound Attendance** ➔ Click **"Generate Acoustic Token"** and **"Play Sound Broadcast"**.
-4. **On your Smartphone (Student):**
-   - Open Safari or Chrome on your phone.
-   - Navigate to your computer's local Wi-Fi address:
-     ```
-     http://192.168.10.7:3000
-     ```
-     *(Note: If your computer's IP changes, check it by typing `ipconfig` in Command Prompt).*
-   - Log in as **Student**: `student1` / `password123`.
-   - Go to **I2SE** ➔ **📋 Sound Attendance**:
-     - **Via Sound:** Click **"Start Listening for Sound"** and bring the phone near the PC speaker while it broadcasts tones!
-     - **Via Token Backup:** Or type the 6-character token from the teacher's screen and tap **"Submit Token"**.
-   - You can also answer live polls, submit code assignments, and ask questions right from your phone!
+### ✅ Option A: Cloudflare Tunnel (recommended)
+
+A tunnel gives your local server a temporary public HTTPS address. It works from **any network** (home Wi-Fi, university Wi-Fi, mobile data), needs **no firewall changes**, and shows **no certificate warning**.
+
+**One-time install:**
+```powershell
+winget install --id Cloudflare.cloudflared
+```
+*(Open a new terminal afterwards so the `cloudflared` command is found.)*
+
+**Each time:** with both servers running, open a **third terminal**:
+```powershell
+cloudflared tunnel --url https://localhost:3000 --no-tls-verify
+```
+The output prints an address inside a box, for example:
+```
+https://some-random-words.trycloudflare.com
+```
+Open that address on the phone. If it doesn't load straight away, wait ~30 seconds and retry, because new addresses take a moment to become reachable.
+
+Notes:
+- **The address changes every time** you start the tunnel.
+- **`--no-tls-verify`** only affects the hop between `cloudflared` and Vite on your own computer (Vite uses the local self-signed certificate). The phone's connection uses Cloudflare's real certificate.
+- **Stop the tunnel with `Ctrl+C`** when you're done. The address is public and the demo accounts use simple passwords, so don't leave it running unattended.
+- Vite only accepts these addresses because of `allowedHosts: ['.trycloudflare.com']` in `vite.config.js`.
+
+### Option B: Same Wi-Fi network (no tunnel)
+
+1. Connect the computer and phone to the **same Wi-Fi network**.
+2. Find the computer's address in the Vite terminal, on the `Network:` line marked **WiFi** (ignore the `vEthernet` lines), e.g. `https://192.168.1.5:3000`.
+3. Open it on the phone and accept the certificate warning (Chrome: *Advanced → Proceed*; Safari: *Show Details → visit this website*).
+
+If the page hangs on the phone, **Windows Firewall is blocking it**. One-time fix:
+- Set the Wi-Fi network profile to **Private**: *Settings → Network & Internet → Wi-Fi → (your network) → Network profile type → Private*.
+- Allow port 3000 on private networks (PowerShell **as administrator**):
+  ```powershell
+  New-NetFirewallRule -DisplayName "Smart Classroom dev (Vite 3000)" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private
+  ```
+  To remove it later: `Remove-NetFirewallRule -DisplayName "Smart Classroom dev (Vite 3000)"`
+
+⚠️ Public/university Wi-Fi often blocks devices from reaching each other (*client isolation*). In that case use the tunnel, or connect the computer to the phone's hotspot.
+
+### Sound check-in from the phone
+
+1. **Computer (Lecturer):** sign in as `lecturer1` → open **Introduction to Software Engineering** → **Attendance** tab → **Start check-in**.
+2. **Phone (Student):** sign in as `student1` → open the same course → **Attendance** tab → tap **Listen** and allow the microphone.
+3. **Computer:** click **Play sound**, with the phone close to the speaker and the volume up.
+4. The phone decodes the code, plays a short chime and marks the student **Present**.
+5. **Backup:** tap **Enter the code instead** and type the 6-character code shown on the lecturer's screen.
 
 ---
 
 ## 🔑 Login Accounts (Pre-seeded & Ready)
 
-Use these accounts to log in at [http://localhost:3000](http://localhost:3000):
+Use these accounts to log in at [https://localhost:3000](https://localhost:3000) (the sign-in page also has **Lecturer** / **Student** demo buttons that fill them in):
 
 | Role | Username | Password | What You Can Do |
 | :--- | :--- | :--- | :--- |
@@ -97,32 +116,31 @@ Use these accounts to log in at [http://localhost:3000](http://localhost:3000):
 
 Once the app is open in your browser:
 
-### Step 1: Acoustic Sound Attendance
+### Step 1: Sound Attendance
 1. Log in as **Lecturer** (`lecturer1` / `password123`).
-2. Click on the **I2SE** course ➔ Go to the **📋 Sound Attendance** tab.
-3. Click **"1. Generate Acoustic Token"**, then click **"2. 🔊 Play Sound Broadcast"**. You will hear the frequency tones playing from your speakers!
-4. Open an incognito window or another browser tab and log in as **Student** (`student1` / `password123`).
-5. Open **I2SE** ➔ Go to **Sound Attendance** ➔ Click **"Start Listening for Sound"**.
-6. The student's device detects the tones, displays the audio visualizer, decodes the token, and marks the student **Present** with a celebratory chime!
-7. *Backup:* You can also type the 6-character token manually or let the lecturer mark the student manually from the dropdown.
-8. Click **"Export Attendance Sheet (.csv)"** on the lecturer side to download the spreadsheet!
+2. Open the **Introduction to Software Engineering** course → **Attendance** tab.
+3. Click **Start check-in**, then **Play sound**. You will hear a short sequence of tones from your speakers.
+4. Open an incognito window (or a phone, see above) and log in as **Student** (`student1` / `password123`).
+5. Open the same course → **Attendance** → click **Listen**.
+6. The student's device detects the tones, decodes the code and marks the student **Present** with a chime.
+7. *Backup:* the student can tap **Enter the code instead**, or the lecturer can click **Mark manually**.
+8. Click **Export attendance** on the lecturer side to download a `.csv` spreadsheet.
 
-### Step 2: Homework Submission with Instant AI Deep Review
-1. As a **Student**, click the **📝 Assignments & AI Review** tab.
-2. Select an assignment (e.g. *Ex1: Design Patterns*).
-3. Paste code into the submission box and click **"Submit & Get AI Review"**.
-4. The AI reviewer immediately analyzes the code, generating an objective score (e.g. `89/100`), key strengths, improvements, and OOP architectural critique.
-5. Click **"Anonymous Class Comparison"** to see how your score compares to the class average without seeing any student names.
+### Step 2: Homework Submission with Instant Review
+1. As a **Student**, open the course → **Assignments** tab.
+2. Pick an assignment (e.g. *Ex1: Design Patterns*) and click **Submit**.
+3. Paste code and click **Submit**. The review generates a score (e.g. `89/100`), strengths and suggestions, visible under **Submissions**.
+4. Click **Compare with class** to see how your score compares to the class, without any names.
 
-### Step 3: Live In-Class Poll
-1. As a **Lecturer**, go to **📊 Live Polls** ➔ Click **"+ New Quick Poll"**.
+### Step 3: In-Class Poll
+1. As a **Lecturer**, open the course → **Polls** → **New poll**.
 2. Type a question (e.g. *"Which pattern decouples algorithms from clients?"*) with options (*Strategy, Observer, Singleton*).
-3. As a **Student**, click the answer button to vote. The real-time percentage distribution bar updates instantly!
+3. As a **Student**, tap an option to vote. Results are shown as percentage bars (refresh to see new votes).
 
-### Step 4: AI Lecture Summary
-1. As a **Lecturer**, go to **🤖 AI Lecture Summaries**.
-2. Paste meeting notes or transcript from Zoom/Google Meet.
-3. Click **"Generate AI Summary"** to get a clean structured study guide with review questions.
+### Step 4: Lecture Summary
+1. As a **Lecturer**, open the course → **Summaries** → **New summary**.
+2. Paste meeting notes or a transcript from Zoom/Google Meet.
+3. Click **Create summary** to get a structured study guide with review questions.
 
 ---
 
@@ -182,8 +200,10 @@ python backend/test_api.py
 
 ## ❓ Troubleshooting & Tips
 
-- **Microphone permission blocked?** Click the camera/microphone icon in the browser address bar and select *"Allow"* for `http://localhost:3000`. If testing on a device without a microphone, use the manual token backup box!
-- **Port already in use?** If port 8000 or 3000 is occupied, close any existing background terminal windows and re-run `run_all.bat`.
+- **Microphone permission blocked?** Make sure the address starts with `https://`, then click the lock/microphone icon in the address bar and choose *Allow*. On a device without a microphone, use **Enter the code instead**.
+- **Phone shows "Didn't catch the code clearly"?** Background noise or low volume. Move closer, raise the volume and click **Play sound** again, or type the code.
+- **Phone page keeps loading and never opens?** Windows Firewall is blocking it. Use the tunnel (Option A) or see the firewall fix in Option B.
+- **Port already in use?** Find what's using it with `Get-NetTCPConnection -LocalPort 3000 -State Listen` (the `OwningProcess` column is the process ID), then stop it with `Ctrl+C` in its terminal or `Stop-Process -Id <PID>`.
 - **Database reset:** To reseed the database from scratch:
   ```powershell
   cd backend
