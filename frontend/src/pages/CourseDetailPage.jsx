@@ -188,8 +188,15 @@ export default function CourseDetailPage() {
             showMsg(res.data.message || 'You are checked in', 'success');
             getAttendance(parseInt(id)).then((r) => setAttendance(r.data));
           } catch (err) {
-            setAudioStatus('');
-            showMsg(err.response?.data?.error || err.response?.data?.message || 'Check-in failed', 'warning');
+            // A code that was misheard looks to the server like a wrong code.
+            setAudioStatus(`Heard "${detectedToken}", but it doesn't match the lecturer's code.`);
+            setShowManualBox(true);
+            showMsg(
+              err.response?.status === 400
+                ? "Didn't catch the code clearly. Listen again or type it in."
+                : err.response?.data?.error || 'Check-in failed',
+              'warning',
+            );
           }
         },
         onSpectrumUpdate: (spec) => setSpectrumData(spec),

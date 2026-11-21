@@ -189,6 +189,27 @@ class AttendanceViewSet(viewsets.ModelViewSet):
         return qs.order_by('-date')
 
 
+def _generate_sound_token(length=6):
+    """
+    Random hex token with no two identical characters in a row, unique among sessions.
+
+    The phone's acoustic decoder (frontend/src/services/soundAuth.js) registers a
+    character when the dominant tone *changes*. Two identical characters in a row
+    (e.g. "DD") sound like one long tone, so the code would arrive with a character
+    missing and be rejected as invalid.
+    """
+    alphabet = '0123456789ABCDEF'
+    while True:
+        chars = [secrets.choice(alphabet)]
+        while len(chars) < length:
+            c = secrets.choice(alphabet)
+            if c != chars[-1]:
+                chars.append(c)
+        token = ''.join(chars)
+        if not AttendanceSession.objects.filter(sound_token=token).exists():
+            return token
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def start_attendance_session(request):
@@ -206,7 +227,7 @@ def start_attendance_session(request):
     AttendanceSession.objects.filter(course=course, is_active=True).update(is_active=False)
 
     # Create new session with unique 6-character acoustic token
-    token = secrets.token_hex(3).upper()
+    token = _generate_sound_token()
     session = AttendanceSession.objects.create(
         course=course,
         sound_token=token,

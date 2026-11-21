@@ -15,6 +15,9 @@ export default defineConfig({
     host: true, // listen on all interfaces so phones on the same Wi-Fi can connect
     port: 3000,
     strictPort: true,
+    // Vite rejects requests for unknown host names. Allow the temporary public
+    // addresses created by `cloudflared tunnel --url ...` (used for demos).
+    allowedHosts: ['.trycloudflare.com'],
     // Forward API calls to Django. The browser only talks to https://<host>:3000,
     // which avoids mixed-content blocking (HTTPS page calling an HTTP API).
     proxy: {
