@@ -1,24 +1,35 @@
-# Python virtual environment
+# ===== Python / Django (backend) =====
 venv/
 .venv/
 env/
-
-# Python cache
 __pycache__/
 *.py[cod]
-
-# Django local database
 *.sqlite3
-
-# Environment / secrets
 .env
 
-# Node
+# ===== Node / Vite (frontend) =====
 node_modules/
 dist/
+dist-ssr/
+*.local
 
-# IDE / OS
-.vscode/
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ===== Editors / OS =====
+.vscode/*
+!.vscode/extensions.json
 .idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
 .DS_Store
 Thumbs.db
