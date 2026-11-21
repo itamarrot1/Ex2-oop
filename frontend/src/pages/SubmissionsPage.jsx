@@ -3,14 +3,12 @@ import { useAuth } from '../context/AuthContext';
 import { getSubmissions, triggerSubmissionReview } from '../services/api';
 import { useNavigate } from 'react-router-dom';
 import {
-  Container, Typography, Box, Card, CardContent, Button,
-  Chip, Grid, Alert, CircularProgress, Accordion,
-  AccordionSummary, AccordionDetails
+  Box, Button, Typography, Grid, Accordion, AccordionSummary, AccordionDetails,
 } from '@mui/material';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import { PageHeader, EmptyState, Loading, Toast } from '../components/ui';
+import { ScoreChip } from '../components/StatusChips';
+import FeedbackText from '../components/FeedbackText';
 
 export default function SubmissionsPage() {
   const { user } = useAuth();
@@ -44,164 +42,92 @@ export default function SubmissionsPage() {
   const handleReRunReview = async (id) => {
     try {
       await triggerSubmissionReview(id);
-      showMsg('AI re-evaluation completed!', 'success');
+      showMsg('Review updated', 'success');
       fetchData();
     } catch (err) {
       showMsg('Re-evaluation failed', 'error');
     }
   };
 
-  if (loading) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 8 }}>
-        <CircularProgress />
-      </Box>
-    );
-  }
+  if (loading) return <Loading />;
 
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, pb: 8 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
-        <Button
-          variant="text"
-          startIcon={<ArrowBackIcon />}
-          onClick={() => navigate('/dashboard')}
-          sx={{ color: 'text.secondary' }}
-        >
-          Dashboard
-        </Button>
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, color: '#0F172A' }}>
-            {isLecturer ? '📑 Class Submissions & Grading' : '🎯 My Submissions & Grades'}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {isLecturer
-              ? 'Review all submitted homework, student code, and automated AI assessments'
-              : 'Track your submitted assignments, scores, and constructive AI feedback'}
-          </Typography>
-        </Box>
-      </Box>
-
-      {msg.text && (
-        <Alert severity={msg.type} sx={{ mb: 3, borderRadius: 2 }}>
-          {msg.text}
-        </Alert>
-      )}
+    <>
+      <PageHeader
+        title="Submissions"
+        subtitle={isLecturer ? 'Everything your students have submitted.' : 'Your submitted work, scores and feedback.'}
+      />
 
       {submissions.length === 0 ? (
-        <Card sx={{ p: 6, textAlign: 'center', borderRadius: 3, bgcolor: '#F8FAFC' }}>
-          <CheckCircleIcon sx={{ fontSize: 50, color: '#94A3B8', mb: 1.5 }} />
-          <Typography variant="h6" color="text.secondary">
-            No submissions recorded yet.
-          </Typography>
-          {!isLecturer && (
-            <Button
-              variant="contained"
-              sx={{ mt: 2 }}
-              onClick={() => navigate('/assignments')}
-            >
-              Browse Open Assignments
-            </Button>
+        <EmptyState
+          title="No submissions yet"
+          action={!isLecturer && (
+            <Button variant="contained" onClick={() => navigate('/assignments')}>Go to assignments</Button>
           )}
-        </Card>
+        />
       ) : (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <Box>
           {submissions.map((s) => (
             <Accordion
               key={s.id}
+              disableGutters
               elevation={0}
               sx={{
-                borderRadius: '12px !important',
-                border: '1px solid #E2E8F0',
+                border: '1px solid',
+                borderColor: 'divider',
+                '&:not(:last-of-type)': { borderBottom: 0 },
+                '&:first-of-type': { borderTopLeftRadius: 12, borderTopRightRadius: 12 },
+                '&:last-of-type': { borderBottomLeftRadius: 12, borderBottomRightRadius: 12 },
                 '&:before': { display: 'none' },
-                overflow: 'hidden',
               }}
             >
-              <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 3, py: 1 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', pr: 2, flexWrap: 'wrap', gap: 1 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                    <Chip
-                      label={s.course_code || 'Course'}
-                      size="small"
-                      sx={{ fontWeight: 700, bgcolor: '#EEF2FF', color: '#4F46E5' }}
-                    />
-                    <Typography sx={{ fontWeight: 700, color: '#1E293B' }}>
+              <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 2.5 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, width: '100%', pr: 1 }}>
+                  <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                    <Typography variant="subtitle2" noWrap>
                       {s.assignment_title || `Assignment #${s.assignment}`}
                     </Typography>
-                    {isLecturer && (
-                      <Typography variant="body2" color="text.secondary">
-                        by <strong>{s.student_name}</strong>
-                      </Typography>
-                    )}
-                  </Box>
-
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                    <Chip
-                      label={s.score !== null ? `Score: ${s.score}/100` : 'Pending'}
-                      color={s.score >= 80 ? 'success' : s.score >= 60 ? 'warning' : 'default'}
-                      size="small"
-                      sx={{ fontWeight: 700 }}
-                    />
                     <Typography variant="caption" color="text.secondary">
-                      {new Date(s.submitted_at).toLocaleDateString()}
+                      {s.course_code}
+                      {isLecturer && ` · ${s.student_name}`}
+                      {` · ${new Date(s.submitted_at).toLocaleDateString()}`}
                     </Typography>
                   </Box>
+                  <ScoreChip score={s.score} />
                 </Box>
               </AccordionSummary>
 
-              <AccordionDetails sx={{ px: 3, pb: 3, pt: 1, bgcolor: '#FAFAFA', borderTop: '1px solid #F1F5F9' }}>
-                <Grid container spacing={3}>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1, color: '#475569' }}>
-                      💻 Submitted Code:
-                    </Typography>
+              <AccordionDetails sx={{ px: 2.5, pb: 2.5, borderTop: '1px solid', borderColor: 'divider' }}>
+                <Grid container spacing={3} sx={{ pt: 1 }}>
+                  <Grid size={{ xs: 12, md: 6 }}>
+                    <Typography variant="overline" color="text.secondary">Code</Typography>
                     <Box
                       component="pre"
                       sx={{
-                        bgcolor: '#0F172A',
-                        color: '#F8FAFC',
+                        m: 0,
                         p: 2,
+                        bgcolor: 'background.default',
+                        border: '1px solid',
+                        borderColor: 'divider',
                         borderRadius: 2,
-                        overflowX: 'auto',
-                        fontSize: '0.85rem',
-                        fontFamily: 'monospace',
-                        maxHeight: 320,
+                        overflow: 'auto',
+                        fontSize: '0.8125rem',
+                        fontFamily: 'ui-monospace, Consolas, monospace',
+                        maxHeight: 360,
                       }}
                     >
                       {s.code_content}
                     </Box>
                   </Grid>
 
-                  <Grid item xs={12} md={6}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#475569' }}>
-                        🤖 AI Review & Assessment:
-                      </Typography>
-                      <Button
-                        size="small"
-                        startIcon={<AutoAwesomeIcon />}
-                        onClick={() => handleReRunReview(s.id)}
-                        sx={{ fontSize: '0.75rem' }}
-                      >
-                        Re-evaluate
-                      </Button>
+                  <Grid size={{ xs: 12, md: 6 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="overline" color="text.secondary">Feedback</Typography>
+                      <Button size="small" onClick={() => handleReRunReview(s.id)}>Review again</Button>
                     </Box>
-
-                    <Box
-                      sx={{
-                        bgcolor: '#FFFFFF',
-                        border: '1px solid #E2E8F0',
-                        p: 2,
-                        borderRadius: 2,
-                        whiteSpace: 'pre-wrap',
-                        fontSize: '0.88rem',
-                        lineHeight: 1.6,
-                        maxHeight: 320,
-                        overflowY: 'auto',
-                      }}
-                    >
-                      {s.llm_feedback || 'Analysis in progress...'}
-                    </Box>
+                    {s.llm_feedback
+                      ? <FeedbackText text={s.llm_feedback} />
+                      : <Typography variant="body2" color="text.secondary">Review in progress…</Typography>}
                   </Grid>
                 </Grid>
               </AccordionDetails>
@@ -209,6 +135,8 @@ export default function SubmissionsPage() {
           ))}
         </Box>
       )}
-    </Container>
+
+      <Toast msg={msg} onClose={() => setMsg({ text: '', type: 'info' })} />
+    </>
   );
 }

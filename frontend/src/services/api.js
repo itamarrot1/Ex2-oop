@@ -1,8 +1,9 @@
 import axios from 'axios';
 
-// Dynamically use the host IP/domain so both PC and mobile devices can connect
-const hostname = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-const API_BASE = `http://${hostname}:8000/api`;
+// Relative path: requests go to the same origin as the page (https://<host>:3000/api)
+// and the Vite dev server proxies them to Django on port 8000 (see vite.config.js).
+// This keeps everything on HTTPS, which is required for microphone access on phones.
+const API_BASE = '/api';
 
 // Token storage helpers (supports optional "Keep me signed in" via localStorage vs sessionStorage)
 export const getActiveToken = () =>

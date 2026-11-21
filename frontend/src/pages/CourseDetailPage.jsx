@@ -1,42 +1,42 @@
 import { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   getCourses, getCourseStudents, enrollStudent,
   getAttendance, startAttendanceSession, signAttendanceSound, manualAttendance,
   downloadAttendanceCSV,
   getAssignments, createAssignment,
-  getSubmissions, createSubmission, triggerSubmissionReview, compareSubmissions,
+  getSubmissions, createSubmission, compareSubmissions,
   getPolls, createPoll, respondToPoll,
   getComments, createComment,
-  getSummaries, generateSummary
+  getSummaries, generateSummary,
 } from '../services/api';
 import { playSoundToken, startListeningForSound } from '../services/soundAuth';
 import {
-  Container, Typography, Box, Tabs, Tab, Grid, Card, CardContent,
-  Button, TextField, Chip, Alert, Table, TableHead, TableRow,
-  TableCell, TableBody, Dialog, DialogTitle, DialogContent,
-  DialogActions, LinearProgress, FormControl, InputLabel,
-  Select, MenuItem, Switch, FormControlLabel, Avatar,
-  IconButton, Tooltip, Paper, Divider
+  Typography, Box, Tabs, Tab, Grid, Card, Button, TextField, LinearProgress,
+  Table, TableHead, TableRow, TableCell, TableBody, Dialog, DialogTitle, DialogContent,
+  DialogActions, FormControl, InputLabel, Select, MenuItem, Switch, FormControlLabel,
+  Divider, Link,
 } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import AddIcon from '@mui/icons-material/Add';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import MicIcon from '@mui/icons-material/Mic';
 import StopIcon from '@mui/icons-material/Stop';
 import DownloadIcon from '@mui/icons-material/Download';
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
-import AssessmentIcon from '@mui/icons-material/Assessment';
-import HowToVoteIcon from '@mui/icons-material/HowToVote';
-import ChatIcon from '@mui/icons-material/Chat';
-import AssignmentIcon from '@mui/icons-material/Assignment';
-import MenuBookIcon from '@mui/icons-material/MenuBook';
-import PersonAddIcon from '@mui/icons-material/PersonAdd';
-import SendIcon from '@mui/icons-material/Send';
+import { PageHeader, SectionTitle, EmptyState, Loading, Toast } from '../components/ui';
+import { ScoreChip } from '../components/StatusChips';
+import FeedbackText from '../components/FeedbackText';
+import AttendanceTable from '../components/AttendanceTable';
+import AssignmentCard from '../components/AssignmentCard';
+import {
+  SubmitSolutionDialog, ComparisonDialog, CreateAssignmentDialog,
+} from '../components/AssignmentDialogs';
+import PollCard, { CreatePollDialog } from '../components/PollCard';
+
+const monoSx = { fontFamily: 'ui-monospace, Consolas, monospace' };
 
 export default function CourseDetailPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { user } = useAuth();
   const isLecturer = user?.role === 'lecturer';
 
@@ -144,49 +144,52 @@ export default function CourseDetailPage() {
     try {
       const res = await startAttendanceSession(parseInt(id));
       setSession(res.data);
-      showMsg(`Acoustic session active! Token: ${res.data.sound_token}`, 'success');
+      setAudioStatus('');
+      showMsg('Check-in started', 'success');
     } catch (err) {
-      showMsg('Failed to start session', 'error');
+      showMsg('Failed to start check-in', 'error');
     }
   };
 
   const handlePlaySound = async () => {
     if (!session?.sound_token) {
-      showMsg('Please start a session first', 'warning');
+      showMsg('Start a check-in first', 'warning');
       return;
     }
     setIsPlayingSound(true);
-    setAudioStatus('Broadcasting acoustic frequency tones in class...');
+    setAudioStatus('Playing sound…');
     try {
       await playSoundToken(session.sound_token, (prog) => {
         if (prog.completed) {
           setIsPlayingSound(false);
-          setAudioStatus('Broadcast complete!');
+          setAudioStatus('Done. Play again if someone missed it.');
         } else {
-          setAudioStatus(`Transmitting acoustic tone ${prog.index + 1}/${prog.total}...`);
+          setAudioStatus(`Playing tone ${prog.index + 1} of ${prog.total}…`);
         }
       });
     } catch (err) {
       setIsPlayingSound(false);
-      setAudioStatus('Audio playback error.');
-      showMsg('Audio playback failed', 'error');
+      setAudioStatus('');
+      showMsg('Could not play sound', 'error');
     }
   };
 
   const handleStartListening = async () => {
     setIsListening(true);
-    setAudioStatus('Listening for teacher sound broadcast...');
+    setAudioStatus('Listening…');
     try {
       const listener = await startListeningForSound({
         onTokenDetected: async (detectedToken) => {
           setIsListening(false);
-          setAudioStatus(`Detected token: ${detectedToken}! Registering...`);
+          setAudioStatus(`Code ${detectedToken} received. Checking you in…`);
           try {
             const res = await signAttendanceSound(detectedToken);
-            showMsg(`🎉 ${res.data.message || 'Attendance signed successfully!'}`, 'success');
+            setAudioStatus('');
+            showMsg(res.data.message || 'You are checked in', 'success');
             getAttendance(parseInt(id)).then((r) => setAttendance(r.data));
           } catch (err) {
-            showMsg(err.response?.data?.error || err.response?.data?.message || 'Verification failed', 'warning');
+            setAudioStatus('');
+            showMsg(err.response?.data?.error || err.response?.data?.message || 'Check-in failed', 'warning');
           }
         },
         onSpectrumUpdate: (spec) => setSpectrumData(spec),
@@ -195,7 +198,9 @@ export default function CourseDetailPage() {
       audioListenerRef.current = listener;
     } catch (err) {
       setIsListening(false);
-      showMsg('Could not access microphone. Use manual token backup.', 'error');
+      setAudioStatus('');
+      setShowManualBox(true);
+      showMsg('Microphone not available. Enter the code instead.', 'error');
     }
   };
 
@@ -205,18 +210,18 @@ export default function CourseDetailPage() {
       audioListenerRef.current = null;
     }
     setIsListening(false);
-    setAudioStatus('Listening stopped.');
+    setAudioStatus('');
   };
 
   const handleSoundSignManual = async () => {
     if (!soundToken.trim()) return;
     try {
       const res = await signAttendanceSound(soundToken.trim().toUpperCase());
-      showMsg(`🎉 ${res.data.message || 'Attendance signed!'}`, 'success');
+      showMsg(res.data.message || 'You are checked in', 'success');
       setSoundToken('');
       getAttendance(parseInt(id)).then((r) => setAttendance(r.data));
     } catch (err) {
-      showMsg(err.response?.data?.error || err.response?.data?.message || 'Failed to sign', 'error');
+      showMsg(err.response?.data?.error || err.response?.data?.message || 'Check-in failed', 'error');
     }
   };
 
@@ -228,7 +233,7 @@ export default function CourseDetailPage() {
         student_id: manualData.student_id,
         status: manualData.status,
       });
-      showMsg('Manual attendance recorded!', 'success');
+      showMsg('Attendance saved', 'success');
       setShowManualBox(false);
       getAttendance(parseInt(id)).then((r) => setAttendance(r.data));
     } catch (err) {
@@ -248,7 +253,7 @@ export default function CourseDetailPage() {
       setOpenAssignDialog(false);
       setNewAssignment({ title: '', prompt_text: '', due_date: '' });
       loadTabData(1);
-      showMsg('Assignment published!', 'success');
+      showMsg('Assignment published', 'success');
     } catch (err) {
       showMsg('Failed to create assignment', 'error');
     }
@@ -262,7 +267,7 @@ export default function CourseDetailPage() {
         assignment: selectedAssignment.id,
         code_content: submissionText,
       });
-      showMsg('Homework submitted! Instant AI deep review generated.', 'success');
+      showMsg('Submitted. Your feedback is ready in Submissions.', 'success');
       setOpenSubmitModal(false);
       setSubmissionText('');
       loadTabData(1);
@@ -289,7 +294,7 @@ export default function CourseDetailPage() {
       const res = await compareSubmissions(assignmentId);
       setComparison(res.data);
     } catch (err) {
-      showMsg(err.response?.data?.error || 'Submit your code first to see anonymous comparison!', 'warning');
+      showMsg(err.response?.data?.error || 'Submit your code first to see the class comparison', 'warning');
     }
   };
 
@@ -309,7 +314,7 @@ export default function CourseDetailPage() {
       setOpenPollDialog(false);
       setNewPoll({ question: '', options: ['', ''] });
       loadTabData(2);
-      showMsg('Live poll launched!', 'success');
+      showMsg('Poll started', 'success');
     } catch (err) {
       showMsg('Failed to create poll', 'error');
     }
@@ -318,7 +323,7 @@ export default function CourseDetailPage() {
   const handleVote = async (pollId, optIdx) => {
     try {
       await respondToPoll(pollId, optIdx);
-      showMsg('Vote submitted!', 'success');
+      showMsg('Vote recorded', 'success');
       loadTabData(2);
     } catch (err) {
       showMsg(err.response?.data?.error || 'Vote failed', 'error');
@@ -335,7 +340,7 @@ export default function CourseDetailPage() {
         topic: newSummary.topic || 'Classroom Lecture',
         notes: newSummary.notes,
       });
-      showMsg('AI Lecture Summary generated!', 'success');
+      showMsg('Summary created', 'success');
       setOpenSummaryDialog(false);
       setNewSummary({ topic: '', notes: '' });
       loadTabData(3);
@@ -357,7 +362,7 @@ export default function CourseDetailPage() {
       });
       setNewComment('');
       loadTabData(4);
-      showMsg('Comment posted!', 'success');
+      showMsg('Posted', 'success');
     } catch (err) {
       showMsg('Failed to post comment', 'error');
     }
@@ -368,7 +373,7 @@ export default function CourseDetailPage() {
     if (!enrollUsername.trim()) return;
     try {
       await enrollStudent(parseInt(id), { username: enrollUsername.trim() });
-      showMsg(`Enrolled student ${enrollUsername}!`, 'success');
+      showMsg(`${enrollUsername} added to the course`, 'success');
       setEnrollUsername('');
       getCourseStudents(parseInt(id)).then((r) => setStudents(r.data));
     } catch (err) {
@@ -376,867 +381,373 @@ export default function CourseDetailPage() {
     }
   };
 
-  if (!course) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}>
-        <LinearProgress sx={{ width: '40%' }} />
-      </Box>
-    );
-  }
+  if (!course) return <Loading />;
+
+  const studentCount = students.length || course.student_count || 0;
+  const expiresAt = session?.expires_at
+    ? new Date(session.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : null;
 
   return (
-    <Container maxWidth="lg" sx={{ mt: 3, pb: 8 }}>
-      {/* Sleek Hero Header */}
-      <Box
-        sx={{
-          mb: 3,
-          p: 3,
-          borderRadius: 3.5,
-          background: 'linear-gradient(135deg, #1E1B4B 0%, #312E81 100%)',
-          color: '#FFFFFF',
-          boxShadow: '0 8px 20px -4px rgba(49, 46, 129, 0.25)',
-        }}
+    <>
+      <PageHeader
+        backTo="/courses"
+        backLabel="Courses"
+        title={course.name}
+        subtitle={`${course.code} · ${isLecturer ? `${studentCount} students` : course.lecturer_name}`}
+        action={isLecturer && (
+          <Button
+            variant="outlined"
+            startIcon={<DownloadIcon />}
+            onClick={() => downloadAttendanceCSV(course.id, course.code)}
+          >
+            Export attendance
+          </Button>
+        )}
+      />
+
+      <Tabs
+        value={tab}
+        onChange={(e, v) => setTab(v)}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+        sx={{ mb: 3, borderBottom: '1px solid', borderColor: 'divider' }}
       >
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <Button
-              variant="text"
-              startIcon={<ArrowBackIcon />}
-              onClick={() => navigate('/dashboard')}
-              sx={{ color: 'rgba(255,255,255,0.8)', minWidth: 'auto', p: 1 }}
-            >
-              Back
-            </Button>
-            <Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                <Chip
-                  label={course.code}
-                  sx={{
-                    bgcolor: 'rgba(255,255,255,0.2)',
-                    color: '#FFFFFF',
-                    fontWeight: 800,
-                    fontSize: '0.8rem',
-                    backdropFilter: 'blur(8px)',
-                  }}
-                />
-                <Typography variant="h5" sx={{ fontWeight: 800 }}>
-                  {course.name}
-                </Typography>
-              </Box>
-              <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.75)', mt: 0.5 }}>
-                {isLecturer ? `Instructor: Dr. Sarah Cohen · ${students.length || course.student_count || 0} Students` : `Instructor: ${course.lecturer_name}`}
-              </Typography>
-            </Box>
-          </Box>
+        <Tab label="Attendance" />
+        <Tab label="Assignments" />
+        <Tab label="Polls" />
+        <Tab label="Summaries" />
+        <Tab label="Discussion" />
+        {isLecturer && <Tab label="Students" />}
+      </Tabs>
 
-          {isLecturer && (
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<DownloadIcon />}
-              onClick={() => downloadAttendanceCSV(course.id, course.code)}
-              sx={{
-                color: '#FFFFFF',
-                borderColor: 'rgba(255,255,255,0.3)',
-                borderRadius: 2,
-                '&:hover': { borderColor: '#FFFFFF', bgcolor: 'rgba(255,255,255,0.1)' },
-              }}
-            >
-              Export Roster (.csv)
-            </Button>
-          )}
-        </Box>
-      </Box>
-
-      {msg.text && (
-        <Alert severity={msg.type} sx={{ mb: 2.5, borderRadius: 2 }}>
-          {msg.text}
-        </Alert>
-      )}
-
-      {/* Segmented Modern Tab Bar */}
-      <Paper
-        elevation={0}
-        sx={{
-          mb: 3,
-          borderRadius: 2.5,
-          border: '1px solid #E2E8F0',
-          bgcolor: '#FFFFFF',
-          p: 0.5,
-        }}
-      >
-        <Tabs
-          value={tab}
-          onChange={(e, v) => setTab(v)}
-          variant="scrollable"
-          scrollButtons="auto"
-          sx={{
-            '& .MuiTab-root': {
-              minHeight: 44,
-              borderRadius: 2,
-              fontWeight: 600,
-              fontSize: '0.88rem',
-              color: '#64748B',
-              '&.Mui-selected': {
-                color: '#4F46E5',
-                bgcolor: '#EEF2FF',
-              },
-            },
-            '& .MuiTabs-indicator': { display: 'none' },
-          }}
-        >
-          <Tab icon={<VolumeUpIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Acoustic Attendance" />
-          <Tab icon={<AssignmentIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Assignments & AI" />
-          <Tab icon={<HowToVoteIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Live Polls" />
-          <Tab icon={<MenuBookIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="AI Summaries" />
-          <Tab icon={<ChatIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Discussion" />
-          {isLecturer && <Tab icon={<PersonAddIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Students" />}
-        </Tabs>
-      </Paper>
-
-      {/* ═══════════════════════════════════════════════════
-          TAB 0: AESTHETIC ACOUSTIC ATTENDANCE
-      ═══════════════════════════════════════════════════ */}
+      {/* ───────────── Attendance ───────────── */}
       {tab === 0 && (
-        <Grid container spacing={3}>
+        <>
           {isLecturer ? (
-            /* LECTURER CONTROLS: Clean Acoustic Beacon Card */
-            <Grid item xs={12}>
-              <Card elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid #E2E8F0', bgcolor: '#FFFFFF' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 2 }}>
-                  <Box>
-                    <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <VolumeUpIcon sx={{ color: '#4F46E5' }} /> Acoustic Attendance Beacon
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      Broadcast frequency tones through device speakers. Students in class detect the sound to sign in.
-                    </Typography>
-                  </Box>
-
-                  <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-                    <Button
-                      variant="outlined"
-                      size="small"
-                      onClick={() => setShowManualBox(!showManualBox)}
-                      sx={{ borderRadius: 2 }}
-                    >
-                      {showManualBox ? 'Hide Manual Backup' : 'Manual Roster Backup'}
-                    </Button>
-                    <Button
-                      variant="contained"
-                      onClick={handleStartSession}
-                      sx={{ borderRadius: 2, bgcolor: '#4F46E5' }}
-                    >
-                      {session ? 'Regenerate Code' : 'Generate Acoustic Token'}
-                    </Button>
-                  </Box>
-                </Box>
-
-                {session && (
-                  <Box
-                    sx={{
-                      p: 2.5,
-                      borderRadius: 2.5,
-                      bgcolor: '#F8FAFC',
-                      border: '1px solid #E2E8F0',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 2,
-                      mb: 2,
-                    }}
-                  >
-                    <Box>
-                      <Typography variant="caption" sx={{ fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-                        Active Token:
-                      </Typography>
-                      <Typography variant="h3" sx={{ fontFamily: 'monospace', fontWeight: 800, color: '#4F46E5', letterSpacing: 4 }}>
-                        {session.sound_token}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Tones: 1400Hz ➔ {session.sound_token.split('').join(' · ')} ➔ 3300Hz (Valid for 15 min)
-                      </Typography>
-                    </Box>
-
-                    <Button
-                      variant="contained"
-                      color="secondary"
-                      size="large"
-                      startIcon={<VolumeUpIcon />}
-                      disabled={isPlayingSound}
-                      onClick={handlePlaySound}
-                      sx={{
-                        borderRadius: 2.5,
-                        px: 3,
-                        py: 1.5,
-                        fontWeight: 700,
-                        bgcolor: '#7C3AED',
-                        '&:hover': { bgcolor: '#6D28D9' },
-                      }}
-                    >
-                      {isPlayingSound ? 'Broadcasting Tones...' : '🔊 Play Sound Broadcast'}
-                    </Button>
-                  </Box>
-                )}
-
-                {audioStatus && (
-                  <Alert severity={isPlayingSound ? 'info' : 'success'} sx={{ borderRadius: 2, mb: 1 }}>
-                    {audioStatus}
-                  </Alert>
-                )}
-
-                {/* Collapsible Manual Backup for Lecturer */}
-                {showManualBox && (
-                  <Box sx={{ mt: 2, p: 2.5, borderRadius: 2.5, bgcolor: '#FAFAFA', border: '1px dashed #CBD5E1' }}>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5 }}>
-                      Manual Check-In Backup:
-                    </Typography>
-                    <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <FormControl size="small" sx={{ minWidth: 220 }}>
-                        <InputLabel>Select Student</InputLabel>
-                        <Select
-                          value={manualData.student_id}
-                          label="Select Student"
-                          onChange={(e) => setManualData({ ...manualData, student_id: e.target.value })}
-                        >
-                          {students.map((s) => (
-                            <MenuItem key={s.student} value={s.student}>
-                              {s.student_name} ({s.student})
-                            </MenuItem>
-                          ))}
-                        </Select>
-                      </FormControl>
-
-                      <FormControl size="small" sx={{ minWidth: 140 }}>
-                        <InputLabel>Status</InputLabel>
-                        <Select
-                          value={manualData.status}
-                          label="Status"
-                          onChange={(e) => setManualData({ ...manualData, status: e.target.value })}
-                        >
-                          <MenuItem value="present">Present</MenuItem>
-                          <MenuItem value="late">Late</MenuItem>
-                          <MenuItem value="absent">Absent</MenuItem>
-                        </Select>
-                      </FormControl>
-
-                      <Button
-                        variant="contained"
-                        size="small"
-                        disabled={!manualData.student_id}
-                        onClick={handleManualAttendance}
-                        sx={{ borderRadius: 2, py: 1 }}
-                      >
-                        Save Record
-                      </Button>
-                    </Box>
-                  </Box>
-                )}
-              </Card>
-            </Grid>
-          ) : (
-            /* STUDENT CONTROLS: Clean Check-In Widget */
-            <Grid item xs={12}>
-              <Card elevation={0} sx={{ p: 4, borderRadius: 3, border: '1px solid #E2E8F0', bgcolor: '#FFFFFF', textAlign: 'center' }}>
-                <Typography variant="h5" sx={{ fontWeight: 800, color: '#0F172A', mb: 1 }}>
-                  🎧 In-Class Acoustic Check-In
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 480, mx: 'auto', mb: 3 }}>
-                  When your instructor plays the audio broadcast, tap below to listen. Your microphone will capture the tones and mark you Present!
-                </Typography>
-
-                <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2 }}>
-                  {!isListening ? (
-                    <Button
-                      variant="contained"
-                      size="large"
-                      startIcon={<MicIcon />}
-                      onClick={handleStartListening}
-                      sx={{
-                        borderRadius: 3,
-                        px: 4,
-                        py: 1.5,
-                        fontSize: '1rem',
-                        fontWeight: 700,
-                        bgcolor: '#10B981',
-                        '&:hover': { bgcolor: '#059669' },
-                      }}
-                    >
-                      Start Listening for Sound
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="contained"
-                      color="error"
-                      size="large"
-                      startIcon={<StopIcon />}
-                      onClick={handleStopListening}
-                      sx={{ borderRadius: 3, px: 4, py: 1.5 }}
-                    >
-                      Stop Listening
-                    </Button>
-                  )}
-                </Box>
-
-                {isListening && (
-                  <Box sx={{ maxWidth: 400, mx: 'auto', p: 2, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0', mb: 2 }}>
-                    <Typography variant="body2" sx={{ fontWeight: 700, mb: 1 }}>
-                      {audioStatus || 'Analyzing acoustic signal...'}
-                    </Typography>
-                    <LinearProgress
-                      variant="determinate"
-                      value={Math.min(100, (spectrumData.energy / 255) * 100)}
-                      sx={{ height: 8, borderRadius: 1.5, bgcolor: '#E2E8F0' }}
-                    />
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                      Peak: {spectrumData.freq} Hz · Energy: {spectrumData.energy}
-                    </Typography>
-                  </Box>
-                )}
-
-                {!isListening && audioStatus && (
-                  <Alert severity="info" sx={{ maxWidth: 400, mx: 'auto', borderRadius: 2, mb: 2 }}>
-                    {audioStatus}
-                  </Alert>
-                )}
-
-                {/* Subtle manual token fallback */}
-                <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid #F1F5F9', maxWidth: 360, mx: 'auto' }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                    Microphone unavailable? Enter token manually:
+            <Card sx={{ p: 3, mb: 4 }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
+                <Box sx={{ maxWidth: 480 }}>
+                  <Typography variant="h6">Sound check-in</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    Play a short sound in class. Students' phones hear it and check them in automatically.
                   </Typography>
-                  <Box sx={{ display: 'flex', gap: 1 }}>
-                    <TextField
-                      size="small"
-                      placeholder="6-char code"
-                      value={soundToken}
-                      onChange={(e) => setSoundToken(e.target.value.toUpperCase())}
-                      inputProps={{ maxLength: 10, style: { textAlign: 'center', fontFamily: 'monospace', fontWeight: 'bold' } }}
-                    />
-                    <Button
-                      variant="outlined"
-                      size="small"
-                      disabled={!soundToken.trim()}
-                      onClick={handleSoundSignManual}
-                    >
-                      Submit
-                    </Button>
-                  </Box>
                 </Box>
-              </Card>
-            </Grid>
-          )}
-
-          {/* Roster / Attendance History Table */}
-          <Grid item xs={12}>
-            <Card elevation={0} sx={{ borderRadius: 3, border: '1px solid #E2E8F0' }}>
-              <Box sx={{ p: 2.5, bgcolor: '#FAFAFA', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#1E293B' }}>
-                  {isLecturer ? `Class Session Log (${attendance.length} Total Records)` : 'My Attendance History'}
-                </Typography>
+                <Box sx={{ display: 'flex', gap: 1 }}>
+                  <Button color="inherit" onClick={() => setShowManualBox(!showManualBox)} sx={{ color: 'text.secondary' }}>
+                    {showManualBox ? 'Close' : 'Mark manually'}
+                  </Button>
+                  <Button variant={session ? 'outlined' : 'contained'} onClick={handleStartSession}>
+                    {session ? 'New code' : 'Start check-in'}
+                  </Button>
+                </Box>
               </Box>
 
-              {attendance.length === 0 ? (
-                <Box sx={{ p: 5, textAlign: 'center' }}>
-                  <Typography color="text.secondary">No attendance recorded yet for this class.</Typography>
-                </Box>
-              ) : (
-                <Table size="small">
-                  <TableHead>
-                    <TableRow sx={{ bgcolor: '#F8FAFC' }}>
-                      {isLecturer && <TableCell sx={{ fontWeight: 700 }}>Student</TableCell>}
-                      <TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
-                      <TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
-                      <TableCell sx={{ fontWeight: 700 }}>Method</TableCell>
-                      <TableCell sx={{ fontWeight: 700 }}>Time</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {attendance.map((a) => (
-                      <TableRow key={a.id} hover>
-                        {isLecturer && (
-                          <TableCell sx={{ fontWeight: 600 }}>
-                            {a.student_name}
-                          </TableCell>
-                        )}
-                        <TableCell>{a.date}</TableCell>
-                        <TableCell>
-                          <Chip
-                            label={a.status.toUpperCase()}
-                            size="small"
-                            color={a.status === 'present' ? 'success' : a.status === 'late' ? 'warning' : 'error'}
-                            sx={{ fontWeight: 700 }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            label={a.signed_via === 'sound' ? 'Acoustic Sound' : 'Manual'}
-                            size="small"
-                            variant="outlined"
-                          />
-                        </TableCell>
-                        <TableCell color="text.secondary">
-                          {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </Card>
-          </Grid>
-        </Grid>
-      )}
-
-      {/* ═══════════════════════════════════════════════════
-          TAB 1: DE-CLUTTERED ASSIGNMENTS & AI
-      ═══════════════════════════════════════════════════ */}
-      {tab === 1 && (
-        <Box>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>
-              Course Assignments ({assignments.length})
-            </Typography>
-            {isLecturer && (
-              <Button
-                variant="contained"
-                startIcon={<AssignmentIcon />}
-                onClick={() => setOpenAssignDialog(true)}
-                sx={{ borderRadius: 2 }}
-              >
-                + New Assignment
-              </Button>
-            )}
-          </Box>
-
-          <Grid container spacing={3}>
-            {assignments.map((a) => (
-              <Grid item xs={12} md={6} key={a.id}>
-                <Card
-                  elevation={0}
+              {session && (
+                <Box
                   sx={{
-                    borderRadius: 3,
-                    border: '1px solid #E2E8F0',
+                    mt: 3,
                     p: 3,
-                    height: '100%',
+                    bgcolor: 'background.default',
+                    borderRadius: 2,
                     display: 'flex',
-                    flexDirection: 'column',
+                    alignItems: 'center',
                     justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 2,
                   }}
                 >
                   <Box>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1.5 }}>
-                      <Chip label={`Submissions: ${a.submission_count}`} size="small" sx={{ fontWeight: 600 }} />
-                      {a.due_date && (
-                        <Chip
-                          label={`Due: ${new Date(a.due_date).toLocaleDateString()}`}
-                          size="small"
-                          color="warning"
-                          variant="outlined"
-                          sx={{ fontWeight: 600 }}
-                        />
-                      )}
-                    </Box>
-
-                    <Typography variant="h6" sx={{ fontWeight: 700, mb: 1, color: '#1E293B' }}>
-                      {a.title}
+                    <Typography variant="overline" color="text.secondary">Check-in code</Typography>
+                    <Typography sx={{ ...monoSx, fontSize: '2.25rem', fontWeight: 700, letterSpacing: 6, lineHeight: 1.2 }}>
+                      {session.sound_token}
                     </Typography>
-
-                    <Typography
-                      variant="body2"
-                      color="text.secondary"
-                      sx={{
-                        display: '-webkit-box',
-                        WebkitLineClamp: 3,
-                        WebkitBoxOrient: 'vertical',
-                        overflow: 'hidden',
-                        mb: 2,
-                        lineHeight: 1.6,
-                      }}
-                    >
-                      {a.prompt_text}
-                    </Typography>
-                  </Box>
-
-                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', pt: 1, borderTop: '1px solid #F1F5F9' }}>
-                    {!isLecturer ? (
-                      <Button
-                        variant="contained"
-                        size="small"
-                        startIcon={<AutoAwesomeIcon />}
-                        onClick={() => {
-                          setSelectedAssignment(a);
-                          setOpenSubmitModal(true);
-                        }}
-                        sx={{ borderRadius: 2 }}
-                      >
-                        Submit Solution
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="contained"
-                        size="small"
-                        onClick={() => handleInspectSubmissions(a)}
-                        sx={{ borderRadius: 2 }}
-                      >
-                        Inspect Submissions
-                      </Button>
+                    {expiresAt && (
+                      <Typography variant="caption" color="text.secondary">Valid until {expiresAt}</Typography>
                     )}
+                  </Box>
+                  <Button
+                    variant="contained"
+                    size="large"
+                    startIcon={<VolumeUpIcon />}
+                    disabled={isPlayingSound}
+                    onClick={handlePlaySound}
+                  >
+                    {isPlayingSound ? 'Playing…' : 'Play sound'}
+                  </Button>
+                </Box>
+              )}
 
-                    <Button
-                      variant="outlined"
-                      size="small"
-                      startIcon={<AssessmentIcon />}
-                      onClick={() => handleCompare(a.id)}
-                      sx={{ borderRadius: 2 }}
+              {audioStatus && (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>{audioStatus}</Typography>
+              )}
+
+              {showManualBox && (
+                <Box sx={{ mt: 3, pt: 3, borderTop: '1px solid', borderColor: 'divider', display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+                  <FormControl sx={{ minWidth: 220 }}>
+                    <InputLabel>Student</InputLabel>
+                    <Select
+                      value={manualData.student_id}
+                      label="Student"
+                      onChange={(e) => setManualData({ ...manualData, student_id: e.target.value })}
                     >
-                      Anonymous Compare
+                      {students.map((s) => (
+                        <MenuItem key={s.student} value={s.student}>{s.student_name}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <FormControl sx={{ minWidth: 140 }}>
+                    <InputLabel>Status</InputLabel>
+                    <Select
+                      value={manualData.status}
+                      label="Status"
+                      onChange={(e) => setManualData({ ...manualData, status: e.target.value })}
+                    >
+                      <MenuItem value="present">Present</MenuItem>
+                      <MenuItem value="late">Late</MenuItem>
+                      <MenuItem value="absent">Absent</MenuItem>
+                    </Select>
+                  </FormControl>
+                  <Button variant="contained" disabled={!manualData.student_id} onClick={handleManualAttendance}>
+                    Save
+                  </Button>
+                </Box>
+              )}
+            </Card>
+          ) : (
+            <Card sx={{ p: { xs: 3, sm: 4 }, mb: 4, textAlign: 'center' }}>
+              <Typography variant="h6">Check in</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 420, mx: 'auto', mt: 0.5, mb: 3 }}>
+                When your lecturer plays the sound, tap Listen and keep your phone nearby.
+              </Typography>
+
+              {!isListening ? (
+                <Button variant="contained" size="large" startIcon={<MicIcon />} onClick={handleStartListening} sx={{ px: 4 }}>
+                  Listen
+                </Button>
+              ) : (
+                <Button variant="outlined" color="error" size="large" startIcon={<StopIcon />} onClick={handleStopListening} sx={{ px: 4 }}>
+                  Stop
+                </Button>
+              )}
+
+              {isListening && (
+                <Box sx={{ maxWidth: 320, mx: 'auto', mt: 3 }}>
+                  <LinearProgress
+                    variant="determinate"
+                    value={Math.min(100, (spectrumData.energy / 255) * 100)}
+                    sx={{ height: 6, borderRadius: 3 }}
+                  />
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                    {audioStatus || 'Listening…'}
+                  </Typography>
+                </Box>
+              )}
+
+              {!isListening && audioStatus && (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>{audioStatus}</Typography>
+              )}
+
+              <Box sx={{ mt: 3 }}>
+                {!showManualBox ? (
+                  <Link component="button" variant="body2" underline="hover" onClick={() => setShowManualBox(true)}>
+                    Enter the code instead
+                  </Link>
+                ) : (
+                  <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center' }}>
+                    <TextField
+                      placeholder="Code"
+                      value={soundToken}
+                      onChange={(e) => setSoundToken(e.target.value.toUpperCase())}
+                      inputProps={{ maxLength: 10, style: { ...monoSx, textAlign: 'center', fontWeight: 600, letterSpacing: 2 } }}
+                      sx={{ width: 160 }}
+                    />
+                    <Button variant="outlined" disabled={!soundToken.trim()} onClick={handleSoundSignManual}>
+                      Check in
                     </Button>
                   </Box>
-                </Card>
-              </Grid>
-            ))}
-          </Grid>
-
-          {/* Submit Modal (De-cluttering Course Page!) */}
-          <Dialog
-            open={openSubmitModal}
-            onClose={() => setOpenSubmitModal(false)}
-            maxWidth="md"
-            fullWidth
-            PaperProps={{ sx: { borderRadius: 3 } }}
-          >
-            <DialogTitle sx={{ fontWeight: 700 }}>
-              🚀 Submit: {selectedAssignment?.title}
-            </DialogTitle>
-            <DialogContent>
-              <Box sx={{ mb: 2, p: 2, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0' }}>
-                <Typography variant="body2">{selectedAssignment?.prompt_text}</Typography>
+                )}
               </Box>
+            </Card>
+          )}
 
-              <TextField
-                fullWidth
-                multiline
-                rows={8}
-                placeholder="// Paste code solution here..."
-                value={submissionText}
-                onChange={(e) => setSubmissionText(e.target.value)}
-                sx={{ fontFamily: 'monospace' }}
-              />
-            </DialogContent>
-            <DialogActions sx={{ p: 2 }}>
-              <Button onClick={() => setOpenSubmitModal(false)}>Cancel</Button>
-              <Button
-                variant="contained"
-                disabled={isSubmitting || !submissionText.trim()}
-                onClick={handleSubmitSolution}
-              >
-                {isSubmitting ? 'Evaluating...' : 'Submit & Review'}
+          <SectionTitle>{isLecturer ? 'Attendance log' : 'Your attendance'}</SectionTitle>
+          <AttendanceTable records={attendance} showStudent={isLecturer} />
+        </>
+      )}
+
+      {/* ───────────── Assignments ───────────── */}
+      {tab === 1 && (
+        <>
+          <SectionTitle
+            action={isLecturer && (
+              <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setOpenAssignDialog(true)}>
+                New assignment
               </Button>
-            </DialogActions>
-          </Dialog>
-
-          {/* Submissions Inspection Modal (Lecturer) */}
-          <Dialog
-            open={openSubmissionsModal}
-            onClose={() => setOpenSubmissionsModal(false)}
-            maxWidth="md"
-            fullWidth
-            PaperProps={{ sx: { borderRadius: 3 } }}
+            )}
           >
-            <DialogTitle sx={{ fontWeight: 700 }}>
-              Submissions: {selectedAssignment?.title}
-            </DialogTitle>
+            Assignments
+          </SectionTitle>
+
+          {assignments.length === 0 ? (
+            <EmptyState title="No assignments yet" />
+          ) : (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+              {assignments.map((a) => (
+                <AssignmentCard
+                  key={a.id}
+                  assignment={a}
+                  isLecturer={isLecturer}
+                  onSubmit={(assignment) => {
+                    setSelectedAssignment(assignment);
+                    setOpenSubmitModal(true);
+                  }}
+                  onInspect={handleInspectSubmissions}
+                  onCompare={handleCompare}
+                />
+              ))}
+            </Box>
+          )}
+
+          <SubmitSolutionDialog
+            open={openSubmitModal}
+            assignment={selectedAssignment}
+            value={submissionText}
+            onChange={setSubmissionText}
+            onClose={() => setOpenSubmitModal(false)}
+            onSubmit={handleSubmitSolution}
+            submitting={isSubmitting}
+          />
+
+          {/* Lecturer: all submissions for one assignment */}
+          <Dialog open={openSubmissionsModal} onClose={() => setOpenSubmissionsModal(false)} maxWidth="md">
+            <DialogTitle>{selectedAssignment?.title}</DialogTitle>
             <DialogContent>
               {submissions.length === 0 ? (
                 <Typography color="text.secondary">No submissions yet.</Typography>
               ) : (
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
-                  {submissions.map((s) => (
-                    <Card key={s.id} sx={{ p: 2, border: '1px solid #E2E8F0', borderRadius: 2 }}>
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
-                        <Typography sx={{ fontWeight: 700 }}>{s.student_name}</Typography>
-                        <Chip
-                          label={`Score: ${s.score}/100`}
-                          color={s.score >= 80 ? 'success' : 'default'}
-                          size="small"
-                          sx={{ fontWeight: 700 }}
-                        />
-                      </Box>
-                      <Box component="pre" sx={{ bgcolor: '#0F172A', color: '#F8FAFC', p: 1.5, borderRadius: 1.5, fontSize: '0.8rem', overflowX: 'auto', maxHeight: 150 }}>
-                        {s.code_content}
-                      </Box>
-                      <Box sx={{ mt: 1, p: 1.5, bgcolor: '#F8FAFC', borderRadius: 1.5, fontSize: '0.85rem', whiteSpace: 'pre-wrap' }}>
-                        {s.llm_feedback}
-                      </Box>
-                    </Card>
-                  ))}
-                </Box>
+                submissions.map((s, idx) => (
+                  <Box key={s.id}>
+                    {idx > 0 && <Divider sx={{ my: 3 }} />}
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
+                      <Typography variant="subtitle1">{s.student_name}</Typography>
+                      <ScoreChip score={s.score} />
+                    </Box>
+                    <Box
+                      component="pre"
+                      sx={{
+                        ...monoSx,
+                        m: 0,
+                        mb: 2,
+                        p: 2,
+                        bgcolor: 'background.default',
+                        border: '1px solid',
+                        borderColor: 'divider',
+                        borderRadius: 2,
+                        fontSize: '0.8125rem',
+                        overflow: 'auto',
+                        maxHeight: 200,
+                      }}
+                    >
+                      {s.code_content}
+                    </Box>
+                    <FeedbackText text={s.llm_feedback} />
+                  </Box>
+                ))
               )}
             </DialogContent>
-            <DialogActions sx={{ p: 2 }}>
+            <DialogActions>
               <Button onClick={() => setOpenSubmissionsModal(false)}>Close</Button>
             </DialogActions>
           </Dialog>
 
-          {/* Comparison Modal */}
-          <Dialog
-            open={Boolean(comparison)}
-            onClose={() => setComparison(null)}
-            maxWidth="md"
-            fullWidth
-            PaperProps={{ sx: { borderRadius: 3 } }}
-          >
-            <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
-              <AssessmentIcon color="primary" /> Anonymous Class Performance
-            </DialogTitle>
-            <DialogContent>
-              {comparison?.statistics && (
-                <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-                  <Chip label={`Average: ${comparison.statistics.average_score?.toFixed(1)}`} color="primary" />
-                  <Chip label={`High: ${comparison.statistics.max_score}`} color="success" />
-                  <Chip label={`Low: ${comparison.statistics.min_score}`} color="warning" />
-                  <Chip label={`Total: ${comparison.statistics.total_submissions}`} />
-                </Box>
-              )}
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell sx={{ fontWeight: 700 }}>Peer ID</TableCell>
-                    <TableCell sx={{ fontWeight: 700 }}>Score</TableCell>
-                    <TableCell sx={{ fontWeight: 700 }}>Feedback Excerpt</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {comparison?.submissions?.map((s, idx) => (
-                    <TableRow key={s.id}>
-                      <TableCell sx={{ fontWeight: 600 }}>Student #{idx + 1}</TableCell>
-                      <TableCell><Chip label={`${s.score}`} size="small" /></TableCell>
-                      <TableCell sx={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {s.llm_feedback?.substring(0, 70)}...
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </DialogContent>
-            <DialogActions sx={{ p: 2 }}>
-              <Button onClick={() => setComparison(null)}>Close</Button>
-            </DialogActions>
-          </Dialog>
+          <ComparisonDialog comparison={comparison} onClose={() => setComparison(null)} />
 
-          {/* Create Assignment Dialog */}
-          <Dialog
+          <CreateAssignmentDialog
             open={openAssignDialog}
+            value={newAssignment}
+            onChange={setNewAssignment}
             onClose={() => setOpenAssignDialog(false)}
-            maxWidth="sm"
-            fullWidth
-            PaperProps={{ sx: { borderRadius: 3 } }}
-          >
-            <DialogTitle sx={{ fontWeight: 700 }}>Publish Assignment</DialogTitle>
-            <DialogContent>
-              <TextField
-                fullWidth
-                label="Assignment Title"
-                margin="normal"
-                size="small"
-                value={newAssignment.title}
-                onChange={(e) => setNewAssignment({ ...newAssignment, title: e.target.value })}
-              />
-              <TextField
-                fullWidth
-                label="Instructions / Prompt"
-                margin="normal"
-                multiline
-                rows={4}
-                value={newAssignment.prompt_text}
-                onChange={(e) => setNewAssignment({ ...newAssignment, prompt_text: e.target.value })}
-              />
-              <TextField
-                fullWidth
-                label="Due Date"
-                type="datetime-local"
-                margin="normal"
-                size="small"
-                InputLabelProps={{ shrink: true }}
-                value={newAssignment.due_date}
-                onChange={(e) => setNewAssignment({ ...newAssignment, due_date: e.target.value })}
-              />
-            </DialogContent>
-            <DialogActions sx={{ p: 2 }}>
-              <Button onClick={() => setOpenAssignDialog(false)}>Cancel</Button>
-              <Button variant="contained" onClick={handleCreateAssignment}>Publish</Button>
-            </DialogActions>
-          </Dialog>
-        </Box>
+            onSubmit={handleCreateAssignment}
+          />
+        </>
       )}
 
-      {/* ═══════════════════════════════════════════════════
-          TAB 2: CLEAN LIVE POLLS
-      ═══════════════════════════════════════════════════ */}
+      {/* ───────────── Polls ───────────── */}
       {tab === 2 && (
-        <Box>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>
-              In-Class Polls ({polls.length})
-            </Typography>
-            {isLecturer && (
-              <Button
-                variant="contained"
-                startIcon={<HowToVoteIcon />}
-                onClick={() => setOpenPollDialog(true)}
-                sx={{ borderRadius: 2 }}
-              >
-                + New Poll
+        <>
+          <SectionTitle
+            action={isLecturer && (
+              <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setOpenPollDialog(true)}>
+                New poll
               </Button>
             )}
-          </Box>
+          >
+            Polls
+          </SectionTitle>
 
-          <Grid container spacing={3}>
-            {polls.map((poll) => (
-              <Grid item xs={12} md={6} key={poll.id}>
-                <Card elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid #E2E8F0', height: '100%' }}>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1.5 }}>
-                    <Chip label={poll.is_active ? 'Active' : 'Closed'} size="small" color={poll.is_active ? 'success' : 'default'} sx={{ fontWeight: 700 }} />
-                    <Typography variant="caption" color="text.secondary">{poll.response_count} responses</Typography>
-                  </Box>
-
-                  <Typography variant="h6" sx={{ fontWeight: 700, mb: 2, color: '#1E293B' }}>
-                    {poll.question}
-                  </Typography>
-
-                  {!isLecturer && poll.is_active ? (
-                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                      {poll.options.map((opt, idx) => (
-                        <Button
-                          key={idx}
-                          variant="outlined"
-                          onClick={() => handleVote(poll.id, idx)}
-                          sx={{ justifyContent: 'flex-start', py: 1, borderRadius: 2, textTransform: 'none', fontWeight: 600 }}
-                        >
-                          {opt}
-                        </Button>
-                      ))}
-                    </Box>
-                  ) : (
-                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-                      {poll.results?.map((r, idx) => {
-                        const pct = poll.response_count > 0 ? Math.round((r.count / poll.response_count) * 100) : 0;
-                        return (
-                          <Box key={idx}>
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
-                              <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.option}</Typography>
-                              <Typography variant="caption" sx={{ fontWeight: 700 }}>{r.count} ({pct}%)</Typography>
-                            </Box>
-                            <LinearProgress variant="determinate" value={pct} sx={{ height: 8, borderRadius: 1.5 }} />
-                          </Box>
-                        );
-                      })}
-                    </Box>
-                  )}
-                </Card>
-              </Grid>
-            ))}
-          </Grid>
-
-          {/* Create Poll Dialog */}
-          <Dialog open={openPollDialog} onClose={() => setOpenPollDialog(false)} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>
-            <DialogTitle sx={{ fontWeight: 700 }}>Launch Quick Poll</DialogTitle>
-            <DialogContent>
-              <TextField
-                fullWidth
-                label="Question"
-                size="small"
-                margin="normal"
-                value={newPoll.question}
-                onChange={(e) => setNewPoll({ ...newPoll, question: e.target.value })}
-              />
-              <Typography variant="subtitle2" sx={{ mt: 1.5, mb: 1, fontWeight: 600 }}>Options:</Typography>
-              {newPoll.options.map((opt, idx) => (
-                <TextField
-                  key={idx}
-                  fullWidth
-                  size="small"
-                  margin="dense"
-                  label={`Option ${idx + 1}`}
-                  value={opt}
-                  onChange={(e) => {
-                    const updated = [...newPoll.options];
-                    updated[idx] = e.target.value;
-                    setNewPoll({ ...newPoll, options: updated });
-                  }}
-                />
+          {polls.length === 0 ? (
+            <EmptyState title="No polls yet" />
+          ) : (
+            <Grid container spacing={2}>
+              {polls.map((poll) => (
+                <Grid key={poll.id} size={{ xs: 12, md: 6 }}>
+                  <PollCard poll={poll} isLecturer={isLecturer} onVote={handleVote} />
+                </Grid>
               ))}
-              <Button size="small" onClick={() => setNewPoll({ ...newPoll, options: [...newPoll.options, ''] })} sx={{ mt: 1 }}>
-                + Add Option
-              </Button>
-            </DialogContent>
-            <DialogActions sx={{ p: 2 }}>
-              <Button onClick={() => setOpenPollDialog(false)}>Cancel</Button>
-              <Button variant="contained" onClick={handleCreatePoll}>Launch</Button>
-            </DialogActions>
-          </Dialog>
-        </Box>
+            </Grid>
+          )}
+
+          <CreatePollDialog
+            open={openPollDialog}
+            value={newPoll}
+            onChange={setNewPoll}
+            onClose={() => setOpenPollDialog(false)}
+            onSubmit={handleCreatePoll}
+          />
+        </>
       )}
 
-      {/* ═══════════════════════════════════════════════════
-          TAB 3: AI LECTURE SUMMARIES
-      ═══════════════════════════════════════════════════ */}
+      {/* ───────────── Lecture summaries ───────────── */}
       {tab === 3 && (
-        <Box>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>
-              AI Lecture Summaries ({summaries.length})
-            </Typography>
-            {isLecturer && (
-              <Button
-                variant="contained"
-                startIcon={<AutoAwesomeIcon />}
-                onClick={() => setOpenSummaryDialog(true)}
-                sx={{ borderRadius: 2 }}
-              >
-                + Generate Summary
+        <>
+          <SectionTitle
+            action={isLecturer && (
+              <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setOpenSummaryDialog(true)}>
+                New summary
               </Button>
             )}
-          </Box>
+          >
+            Lecture summaries
+          </SectionTitle>
 
           {summaries.length === 0 ? (
-            <Card sx={{ p: 5, textAlign: 'center', borderRadius: 3, bgcolor: '#F8FAFC' }}>
-              <Typography color="text.secondary">No summaries generated yet for this class.</Typography>
-            </Card>
+            <EmptyState
+              title="No summaries yet"
+              description={isLecturer ? 'Paste lecture notes or a transcript to create one.' : undefined}
+            />
           ) : (
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {summaries.map((s) => (
-                <Card key={s.id} elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid #E2E8F0' }}>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1.5 }}>
-                    <Chip label={`Lecture Date: ${s.date}`} size="small" color="primary" variant="outlined" sx={{ fontWeight: 700 }} />
-                    <Typography variant="caption" color="text.secondary">
-                      {new Date(s.created_at).toLocaleDateString()}
-                    </Typography>
-                  </Box>
-                  <Box sx={{ whiteSpace: 'pre-wrap', bgcolor: '#F8FAFC', p: 2.5, borderRadius: 2, fontSize: '0.9rem', lineHeight: 1.6 }}>
-                    {s.ai_summary}
+                <Card key={s.id} sx={{ p: 3 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {new Date(s.date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+                  </Typography>
+                  <Box sx={{ mt: 1 }}>
+                    <FeedbackText text={s.ai_summary} />
                   </Box>
                 </Card>
               ))}
             </Box>
           )}
 
-          {/* Generate Summary Modal */}
-          <Dialog
-            open={openSummaryDialog}
-            onClose={() => setOpenSummaryDialog(false)}
-            maxWidth="md"
-            fullWidth
-            PaperProps={{ sx: { borderRadius: 3 } }}
-          >
-            <DialogTitle sx={{ fontWeight: 700 }}>Generate AI Lecture Summary</DialogTitle>
+          <Dialog open={openSummaryDialog} onClose={() => setOpenSummaryDialog(false)} maxWidth="md">
+            <DialogTitle>New lecture summary</DialogTitle>
             <DialogContent>
               <TextField
                 fullWidth
-                label="Lecture Topic"
-                size="small"
+                label="Topic"
                 margin="normal"
                 value={newSummary.topic}
                 onChange={(e) => setNewSummary({ ...newSummary, topic: e.target.value })}
@@ -1244,151 +755,123 @@ export default function CourseDetailPage() {
               <TextField
                 fullWidth
                 multiline
-                rows={6}
-                label="Video Transcript / Meeting Notes (Zoom / Google Meet)"
+                minRows={8}
+                label="Lecture notes or transcript"
                 margin="normal"
                 value={newSummary.notes}
                 onChange={(e) => setNewSummary({ ...newSummary, notes: e.target.value })}
               />
             </DialogContent>
-            <DialogActions sx={{ p: 2 }}>
-              <Button onClick={() => setOpenSummaryDialog(false)}>Cancel</Button>
+            <DialogActions>
+              <Button onClick={() => setOpenSummaryDialog(false)} color="inherit">Cancel</Button>
               <Button
                 variant="contained"
                 disabled={isGeneratingSummary || !newSummary.notes.trim()}
                 onClick={handleGenerateSummary}
               >
-                {isGeneratingSummary ? 'Analyzing...' : 'Generate'}
+                {isGeneratingSummary ? 'Creating…' : 'Create summary'}
               </Button>
             </DialogActions>
           </Dialog>
-        </Box>
+        </>
       )}
 
-      {/* ═══════════════════════════════════════════════════
-          TAB 4: CLEAN CHAT & DISCUSSION
-      ═══════════════════════════════════════════════════ */}
+      {/* ───────────── Discussion ───────────── */}
       {tab === 4 && (
-        <Box>
-          {/* Comment composer */}
-          <Card elevation={0} sx={{ p: 2.5, borderRadius: 3, border: '1px solid #E2E8F0', mb: 3 }}>
-            <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-start' }}>
-              <Avatar sx={{ bgcolor: '#4F46E5', width: 36, height: 36, fontSize: '0.9rem' }}>
-                {user?.username?.charAt(0).toUpperCase()}
-              </Avatar>
-              <Box sx={{ flexGrow: 1 }}>
-                <TextField
-                  fullWidth
-                  multiline
-                  rows={2}
-                  size="small"
-                  placeholder="Share a question or suggestion with the class..."
-                  value={newComment}
-                  onChange={(e) => setNewComment(e.target.value)}
-                  sx={{ mb: 1.5 }}
-                />
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        size="small"
-                        checked={isAnonymous}
-                        onChange={(e) => setIsAnonymous(e.target.checked)}
-                      />
-                    }
-                    label={<Typography variant="caption">Post Anonymously</Typography>}
-                  />
-                  <Button
-                    variant="contained"
-                    size="small"
-                    endIcon={<SendIcon />}
-                    disabled={!newComment.trim()}
-                    onClick={handleAddComment}
-                    sx={{ borderRadius: 2 }}
-                  >
-                    Post
-                  </Button>
-                </Box>
-              </Box>
+        <>
+          <Card sx={{ p: 2.5, mb: 3 }}>
+            <TextField
+              fullWidth
+              multiline
+              minRows={2}
+              placeholder="Ask a question or share a thought with the class"
+              value={newComment}
+              onChange={(e) => setNewComment(e.target.value)}
+            />
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1.5 }}>
+              <FormControlLabel
+                control={<Switch size="small" checked={isAnonymous} onChange={(e) => setIsAnonymous(e.target.checked)} />}
+                label={<Typography variant="body2" color="text.secondary">Post anonymously</Typography>}
+              />
+              <Button variant="contained" disabled={!newComment.trim()} onClick={handleAddComment}>
+                Post
+              </Button>
             </Box>
           </Card>
 
-          {/* Comment List */}
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-            {comments.map((c) => (
-              <Card key={c.id} elevation={0} sx={{ p: 2, borderRadius: 2.5, border: '1px solid #F1F5F9', bgcolor: '#FFFFFF' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#1E293B' }}>
-                    {c.student_name}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {new Date(c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </Typography>
+          {comments.length === 0 ? (
+            <EmptyState title="No messages yet" description="Start the conversation." />
+          ) : (
+            <Card>
+              {comments.map((c, idx) => (
+                <Box key={c.id}>
+                  {idx > 0 && <Divider />}
+                  <Box sx={{ px: 2.5, py: 2 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
+                      <Typography variant="subtitle2">{c.student_name}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {new Date(c.created_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      </Typography>
+                    </Box>
+                    <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{c.text}</Typography>
+                  </Box>
                 </Box>
-                <Typography variant="body2" color="#334155" sx={{ lineHeight: 1.6 }}>
-                  {c.text}
-                </Typography>
-              </Card>
-            ))}
-          </Box>
-        </Box>
+              ))}
+            </Card>
+          )}
+        </>
       )}
 
-      {/* ═══════════════════════════════════════════════════
-          TAB 5: STUDENTS ROSTER (LECTURER ONLY)
-      ═══════════════════════════════════════════════════ */}
+      {/* ───────────── Students (lecturer only) ───────────── */}
       {tab === 5 && isLecturer && (
-        <Grid container spacing={3}>
-          <Grid item xs={12} md={5}>
-            <Card elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid #E2E8F0' }}>
-              <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>
-                Enroll New Student
+        <>
+          <SectionTitle>Students</SectionTitle>
+          <Card>
+            <Box
+              component="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleEnrollStudent();
+              }}
+              sx={{ p: 2.5, display: 'flex', gap: 1, borderBottom: '1px solid', borderColor: 'divider' }}
+            >
+              <TextField
+                fullWidth
+                placeholder="Add a student by username"
+                value={enrollUsername}
+                onChange={(e) => setEnrollUsername(e.target.value)}
+              />
+              <Button type="submit" variant="contained" disabled={!enrollUsername.trim()}>Add</Button>
+            </Box>
+            {students.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: 'center' }}>
+                No students enrolled yet.
               </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Enter the username of a student to enroll them into this course.
-              </Typography>
-              <Box sx={{ display: 'flex', gap: 1 }}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  placeholder="e.g. student4"
-                  value={enrollUsername}
-                  onChange={(e) => setEnrollUsername(e.target.value)}
-                />
-                <Button variant="contained" onClick={handleEnrollStudent} sx={{ borderRadius: 2 }}>
-                  Enroll
-                </Button>
-              </Box>
-            </Card>
-          </Grid>
-
-          <Grid item xs={12} md={7}>
-            <Card elevation={0} sx={{ borderRadius: 3, border: '1px solid #E2E8F0', overflow: 'hidden' }}>
-              <Box sx={{ p: 2, bgcolor: '#FAFAFA', borderBottom: '1px solid #E2E8F0' }}>
-                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                  Enrolled Students ({students.length})
-                </Typography>
-              </Box>
-              <Table size="small">
+            ) : (
+              <Table>
                 <TableHead>
-                  <TableRow sx={{ bgcolor: '#F8FAFC' }}>
-                    <TableCell sx={{ fontWeight: 700 }}>Student Name</TableCell>
-                    <TableCell sx={{ fontWeight: 700 }}>Enrolled Date</TableCell>
+                  <TableRow>
+                    <TableCell>Name</TableCell>
+                    <TableCell align="right">Joined</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {students.map((s) => (
                     <TableRow key={s.id} hover>
-                      <TableCell sx={{ fontWeight: 600 }}>{s.student_name}</TableCell>
-                      <TableCell>{new Date(s.enrolled_at).toLocaleDateString()}</TableCell>
+                      <TableCell sx={{ fontWeight: 500 }}>{s.student_name}</TableCell>
+                      <TableCell align="right" sx={{ color: 'text.secondary' }}>
+                        {new Date(s.enrolled_at).toLocaleDateString()}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
-            </Card>
-          </Grid>
-        </Grid>
+            )}
+          </Card>
+        </>
       )}
-    </Container>
+
+      <Toast msg={msg} onClose={() => setMsg({ text: '', type: 'info' })} />
+    </>
   );
 }
