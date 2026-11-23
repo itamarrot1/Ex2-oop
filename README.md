@@ -40,15 +40,17 @@ cd frontend
 npm run dev
 ```
 
-Open **https://localhost:3000**. The first time, accept the certificate warning (*Advanced → Proceed*).
+Open **http://localhost:3000**.
 
 ## Open on a phone
 
 With both servers running, in **Terminal 3**:
 ```powershell
-cloudflared tunnel --url https://localhost:3000 --no-tls-verify
+cloudflared tunnel --url http://localhost:3000
 ```
 Open the `https://….trycloudflare.com` address it prints on the phone. It works on any network. Stop with `Ctrl+C`. The address changes on every run.
+
+Use the tunnel address on phones: the sound check-in needs the microphone, which browsers only allow over HTTPS.
 
 ## Demo accounts
 
