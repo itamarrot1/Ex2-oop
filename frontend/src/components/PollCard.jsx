@@ -2,6 +2,7 @@ import {
   Card, Box, Typography, Button, LinearProgress, Dialog, DialogTitle, DialogContent,
   DialogActions, TextField, FormControl, InputLabel, Select, MenuItem,
 } from '@mui/material';
+import CheckIcon from '@mui/icons-material/Check';
 
 /** Create-poll form. Pass `courses` to show a course picker. */
 export function CreatePollDialog({ open, value, onChange, onClose, onSubmit, courses }) {
@@ -54,11 +55,13 @@ export function CreatePollDialog({ open, value, onChange, onClose, onSubmit, cou
 }
 
 /**
- * Students see the options as buttons while a poll is active;
- * lecturers (and students on closed polls) see the results.
+ * Students see the options as buttons while a poll is active — the option they
+ * voted for is green (they can still change it). Lecturers (and students on
+ * closed polls) see the results.
  */
 export default function PollCard({ poll, isLecturer, showCourse, onVote }) {
   const canVote = !isLecturer && poll.is_active;
+  const hasVoted = poll.my_vote !== null && poll.my_vote !== undefined;
   const votes = `${poll.response_count} vote${poll.response_count === 1 ? '' : 's'}`;
 
   return (
@@ -77,17 +80,30 @@ export default function PollCard({ poll, isLecturer, showCourse, onVote }) {
 
       {canVote ? (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          {poll.options.map((opt, idx) => (
-            <Button
-              key={idx}
-              variant="outlined"
-              color="inherit"
-              onClick={() => onVote(poll.id, idx)}
-              sx={{ justifyContent: 'flex-start', borderColor: 'divider', fontWeight: 500 }}
-            >
-              {opt}
-            </Button>
-          ))}
+          {poll.options.map((opt, idx) => {
+            const chosen = poll.my_vote === idx;
+            return (
+              <Button
+                key={idx}
+                variant={chosen ? 'contained' : 'outlined'}
+                color={chosen ? 'success' : 'inherit'}
+                startIcon={chosen ? <CheckIcon /> : null}
+                onClick={() => !chosen && onVote(poll.id, idx)}
+                sx={{
+                  justifyContent: 'flex-start',
+                  fontWeight: 500,
+                  ...(chosen ? {} : { borderColor: 'divider' }),
+                }}
+              >
+                {opt}
+              </Button>
+            );
+          })}
+          {hasVoted && (
+            <Typography variant="caption" color="success.main" sx={{ mt: 0.5 }}>
+              You voted. Tap another option to change your answer.
+            </Typography>
+          )}
         </Box>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>

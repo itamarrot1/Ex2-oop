@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { getSubmissions, triggerSubmissionReview } from '../services/api';
+import { getSubmissions, triggerSubmissionReview, getCourses } from '../services/api';
 import { useNavigate } from 'react-router-dom';
 import {
   Box, Button, Typography, Grid, Accordion, AccordionSummary, AccordionDetails,
+  FormControl, InputLabel, Select, MenuItem,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { PageHeader, EmptyState, Loading, Toast } from '../components/ui';
@@ -16,13 +17,16 @@ export default function SubmissionsPage() {
   const isLecturer = user?.role === 'lecturer';
 
   const [submissions, setSubmissions] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [courseFilter, setCourseFilter] = useState('all'); // course code, or 'all'
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState({ text: '', type: 'info' });
 
   const fetchData = async () => {
     try {
-      const res = await getSubmissions();
+      const [res, courseRes] = await Promise.all([getSubmissions(), getCourses()]);
       setSubmissions(res.data);
+      setCourses(courseRes.data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -51,11 +55,26 @@ export default function SubmissionsPage() {
 
   if (loading) return <Loading />;
 
+  const visible = courseFilter === 'all'
+    ? submissions
+    : submissions.filter((s) => s.course_code === courseFilter);
+
   return (
     <>
       <PageHeader
         title="Submissions"
         subtitle={isLecturer ? 'Everything your students have submitted.' : 'Your submitted work, scores and feedback.'}
+        action={courses.length > 1 && (
+          <FormControl sx={{ minWidth: 220 }}>
+            <InputLabel>Course</InputLabel>
+            <Select value={courseFilter} label="Course" onChange={(e) => setCourseFilter(e.target.value)}>
+              <MenuItem value="all">All courses</MenuItem>
+              {courses.map((c) => (
+                <MenuItem key={c.id} value={c.code}>{c.code} — {c.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        )}
       />
 
       {submissions.length === 0 ? (
@@ -65,9 +84,14 @@ export default function SubmissionsPage() {
             <Button variant="contained" onClick={() => navigate('/assignments')}>Go to assignments</Button>
           )}
         />
+      ) : visible.length === 0 ? (
+        <EmptyState
+          title="No submissions in this course"
+          action={<Button onClick={() => setCourseFilter('all')}>Show all courses</Button>}
+        />
       ) : (
         <Box>
-          {submissions.map((s) => (
+          {visible.map((s) => (
             <Accordion
               key={s.id}
               disableGutters

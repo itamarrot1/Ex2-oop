@@ -5,6 +5,7 @@ from . import views
 
 router = DefaultRouter()
 router.register(r'courses', views.CourseViewSet, basename='course')
+router.register(r'lectures', views.LectureViewSet, basename='lecture')
 router.register(r'attendance', views.AttendanceViewSet, basename='attendance')
 router.register(r'assignments', views.AssignmentViewSet, basename='assignment')
 router.register(r'submissions', views.SubmissionViewSet, basename='submission')

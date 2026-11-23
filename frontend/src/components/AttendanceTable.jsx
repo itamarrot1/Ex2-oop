@@ -15,6 +15,7 @@ export default function AttendanceTable({ records, showStudent, showCourse }) {
             <TableRow>
               {showCourse && <TableCell>Course</TableCell>}
               {showStudent && <TableCell>Student</TableCell>}
+              <TableCell>Lecture</TableCell>
               <TableCell>Date</TableCell>
               <TableCell>Status</TableCell>
               <TableCell>Method</TableCell>
@@ -26,6 +27,7 @@ export default function AttendanceTable({ records, showStudent, showCourse }) {
               <TableRow key={a.id} hover>
                 {showCourse && <TableCell>{a.course_code}</TableCell>}
                 {showStudent && <TableCell sx={{ fontWeight: 500 }}>{a.student_name}</TableCell>}
+                <TableCell>{a.lecture_number}</TableCell>
                 <TableCell>{a.date}</TableCell>
                 <TableCell><AttendanceStatusChip status={a.status} /></TableCell>
                 <TableCell sx={{ color: 'text.secondary' }}>

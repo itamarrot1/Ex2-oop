@@ -61,13 +61,32 @@ class StudentCourse(models.Model):
         return f"{self.student.username} -> {self.course.code}"
 
 
+class Lecture(models.Model):
+    """A single class meeting of a course. Attendance is taken per lecture."""
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='lectures')
+    number = models.PositiveIntegerField()
+    date = models.DateField()
+    topic = models.CharField(max_length=200, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'lectures'
+        unique_together = ('course', 'number')
+        ordering = ['-number']
+
+    def __str__(self):
+        return f"{self.course.code} - Lecture {self.number}"
+
+
 class Attendance(models.Model):
-    """Attendance record for a student in a course."""
+    """Attendance record of a student in one lecture."""
     STATUS_CHOICES = [
         ('present', 'Present'),
         ('absent', 'Absent'),
         ('late', 'Late'),
     ]
+    lecture = models.ForeignKey(Lecture, on_delete=models.CASCADE, related_name='attendances')
+    # course and date are copied from the lecture, so course-wide queries stay simple
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='attendances')
     student = models.ForeignKey(User, on_delete=models.CASCADE, related_name='attendances')
     date = models.DateField()
@@ -81,7 +100,7 @@ class Attendance(models.Model):
 
     class Meta:
         db_table = 'attendance'
-        unique_together = ('course', 'student', 'date')
+        unique_together = ('lecture', 'student')
 
     def __str__(self):
         return f"{self.student.username} - {self.course.code} - {self.date}"
@@ -182,6 +201,10 @@ class Comment(models.Model):
 class AttendanceSession(models.Model):
     """An attendance session initiated by a lecturer with a unique sound code."""
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='attendance_sessions')
+    # Null only for sessions created before lectures existed
+    lecture = models.ForeignKey(
+        Lecture, on_delete=models.CASCADE, related_name='sessions', null=True, blank=True
+    )
     date = models.DateField(auto_now_add=True)
     sound_token = models.CharField(max_length=64, unique=True)
     is_active = models.BooleanField(default=True)

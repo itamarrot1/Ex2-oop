@@ -4,6 +4,7 @@ import { getPolls, createPoll, respondToPoll, getCourses } from '../services/api
 import { Grid, Button } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import { PageHeader, EmptyState, Loading, Toast } from '../components/ui';
+import usePolling from '../hooks/usePolling';
 import PollCard, { CreatePollDialog } from '../components/PollCard';
 
 export default function PollsPage() {
@@ -38,6 +39,9 @@ export default function PollsPage() {
     fetchData();
   }, []);
 
+  // Live updates: new polls and vote counts appear without a reload
+  usePolling(() => getPolls().then((r) => setPolls(r.data)).catch(() => {}), 3000);
+
   const showMsg = (text, type = 'info') => {
     setMsg({ text, type });
     setTimeout(() => setMsg({ text: '', type: 'info' }), 4000);
@@ -46,7 +50,9 @@ export default function PollsPage() {
   const handleVote = async (pollId, optionIdx) => {
     try {
       await respondToPoll(pollId, optionIdx);
-      showMsg('Vote recorded', 'success');
+      // Show the choice in green right away, before the next refresh
+      setPolls((prev) => prev.map((p) => (p.id === pollId ? { ...p, my_vote: optionIdx } : p)));
+      showMsg('Your vote was recorded', 'success');
       fetchData();
     } catch (err) {
       showMsg(err.response?.data?.error || 'Failed to submit vote', 'error');

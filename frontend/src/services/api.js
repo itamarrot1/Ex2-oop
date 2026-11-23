@@ -98,11 +98,17 @@ export const enrollStudent = (courseId, data) => api.post(`/courses/${courseId}/
 export const selfEnroll = (courseId) => api.post(`/courses/${courseId}/enroll/`);
 export const unenrollStudent = (courseId, data) => api.post(`/courses/${courseId}/unenroll/`, data);
 
+// Lectures
+export const getLectures = (courseId) => api.get(`/lectures/?course_id=${courseId}`);
+export const createLecture = (data) => api.post('/lectures/', data);
+export const updateLecture = (id, data) => api.patch(`/lectures/${id}/`, data);
+export const getLectureRoster = (id) => api.get(`/lectures/${id}/roster/`);
+
 // Attendance
 export const getAttendance = (courseId) =>
   api.get(`/attendance/${courseId ? `?course_id=${courseId}` : ''}`);
-export const startAttendanceSession = (courseId) =>
-  api.post('/attendance/start-session/', { course_id: courseId });
+export const startAttendanceSession = (lectureId) =>
+  api.post('/attendance/start-session/', { lecture_id: lectureId });
 export const signAttendanceSound = (token) =>
   api.post('/attendance/sign-sound/', { token });
 export const manualAttendance = (data) =>

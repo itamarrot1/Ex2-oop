@@ -2,8 +2,13 @@ from django.contrib import admin
 from .models import (
     User, Course, StudentCourse, Attendance,
     Assignment, Submission, Poll, PollResponse,
-    LectureSummary, Comment, AttendanceSession
+    LectureSummary, Comment, AttendanceSession, Lecture
 )
+
+@admin.register(Lecture)
+class LectureAdmin(admin.ModelAdmin):
+    list_display = ['course', 'number', 'date', 'topic']
+    list_filter = ['course']
 
 @admin.register(User)
 class UserAdmin(admin.ModelAdmin):
@@ -22,7 +27,7 @@ class StudentCourseAdmin(admin.ModelAdmin):
 
 @admin.register(Attendance)
 class AttendanceAdmin(admin.ModelAdmin):
-    list_display = ['student', 'course', 'date', 'status', 'signed_via']
+    list_display = ['student', 'course', 'lecture', 'date', 'status', 'signed_via']
     list_filter = ['status', 'signed_via', 'date']
 
 @admin.register(Assignment)

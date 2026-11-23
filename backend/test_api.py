@@ -11,9 +11,22 @@ def test():
     token = tokens['access']
     print('✅ Lecturer login OK!')
 
-    # 2. Start attendance session
+    # 2. Use the latest lecture of course 1 (create Lecture 1 if there is none)
+    req = urllib.request.Request('http://127.0.0.1:8000/api/lectures/?course_id=1',
+        headers={'Authorization': f'Bearer {token}'})
+    lectures = json.loads(urllib.request.urlopen(req).read().decode())
+    if lectures:
+        lecture = max(lectures, key=lambda l: l['number'])
+    else:
+        req = urllib.request.Request('http://127.0.0.1:8000/api/lectures/',
+            data=json.dumps({'course': 1, 'number': 1, 'date': '2026-01-01', 'topic': 'Test lecture'}).encode(),
+            headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'})
+        lecture = json.loads(urllib.request.urlopen(req).read().decode())
+    print(f'✅ Using lecture {lecture["number"]} (id {lecture["id"]})')
+
+    # 3. Start attendance session for that lecture
     req = urllib.request.Request('http://127.0.0.1:8000/api/attendance/start-session/',
-        data=json.dumps({'course_id': 1}).encode(),
+        data=json.dumps({'lecture_id': lecture['id']}).encode(),
         headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'})
     res = urllib.request.urlopen(req)
     session = json.loads(res.read().decode())

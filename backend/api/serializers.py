@@ -3,10 +3,46 @@ from django.contrib.auth import get_user_model
 from .models import (
     Course, StudentCourse, Attendance, Assignment,
     Submission, Poll, PollResponse, LectureSummary,
-    Comment, AttendanceSession
+    Comment, AttendanceSession, Lecture
 )
 
 User = get_user_model()
+
+
+class LectureSerializer(serializers.ModelSerializer):
+    """
+    A lecture plus attendance counts. For a student, `my_status` is their own
+    status in this lecture ('absent' if they never checked in).
+    """
+    attended_count = serializers.SerializerMethodField()
+    student_count = serializers.SerializerMethodField()
+    my_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Lecture
+        fields = ['id', 'course', 'number', 'date', 'topic', 'created_at',
+                  'attended_count', 'student_count', 'my_status']
+        read_only_fields = ['id', 'created_at']
+        validators = [
+            serializers.UniqueTogetherValidator(
+                queryset=Lecture.objects.all(),
+                fields=['course', 'number'],
+                message='A lecture with this number already exists in this course.',
+            )
+        ]
+
+    def get_attended_count(self, obj):
+        return obj.attendances.filter(status__in=['present', 'late']).count()
+
+    def get_student_count(self, obj):
+        return StudentCourse.objects.filter(course=obj.course).count()
+
+    def get_my_status(self, obj):
+        request = self.context.get('request')
+        if not request or request.user.role != 'student':
+            return None
+        record = obj.attendances.filter(student=request.user).first()
+        return record.status if record else 'absent'
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -70,10 +106,13 @@ class AttendanceSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField()
     course_code = serializers.CharField(source='course.code', read_only=True)
     course_name = serializers.CharField(source='course.name', read_only=True)
+    lecture_number = serializers.IntegerField(source='lecture.number', read_only=True)
+    lecture_topic = serializers.CharField(source='lecture.topic', read_only=True)
 
     class Meta:
         model = Attendance
-        fields = ['id', 'course', 'course_code', 'course_name', 'student', 'student_name', 'date', 'status', 'signed_via', 'created_at']
+        fields = ['id', 'lecture', 'lecture_number', 'lecture_topic', 'course', 'course_code', 'course_name',
+                  'student', 'student_name', 'date', 'status', 'signed_via', 'created_at']
         read_only_fields = ['id', 'created_at']
 
     def get_student_name(self, obj):
@@ -124,15 +163,24 @@ class PollSerializer(serializers.ModelSerializer):
     results = serializers.SerializerMethodField()
     course_code = serializers.CharField(source='course.code', read_only=True)
     course_name = serializers.CharField(source='course.name', read_only=True)
+    my_vote = serializers.SerializerMethodField()
 
     class Meta:
         model = Poll
         fields = ['id', 'course', 'course_code', 'course_name', 'question', 'options', 'is_active', 'created_at',
-                  'response_count', 'results']
+                  'response_count', 'results', 'my_vote']
         read_only_fields = ['id', 'created_at']
 
     def get_response_count(self, obj):
         return obj.responses.count()
+
+    def get_my_vote(self, obj):
+        """Index of the option the requesting student chose, or None."""
+        request = self.context.get('request')
+        if not request or request.user.role != 'student':
+            return None
+        response = obj.responses.filter(student=request.user).first()
+        return response.selected_option if response else None
 
     def get_results(self, obj):
         if not obj.options:
@@ -175,5 +223,5 @@ class CommentSerializer(serializers.ModelSerializer):
 class AttendanceSessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = AttendanceSession
-        fields = ['id', 'course', 'date', 'sound_token', 'is_active', 'created_at', 'expires_at']
+        fields = ['id', 'course', 'lecture', 'date', 'sound_token', 'is_active', 'created_at', 'expires_at']
         read_only_fields = ['id', 'created_at', 'date', 'sound_token']

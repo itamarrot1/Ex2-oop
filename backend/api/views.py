@@ -15,14 +15,14 @@ from .llm_service import evaluate_code_submission, summarize_lecture_content
 from .models import (
     Course, StudentCourse, Attendance, Assignment,
     Submission, Poll, PollResponse, LectureSummary,
-    Comment, AttendanceSession
+    Comment, AttendanceSession, Lecture
 )
 from .serializers import (
     UserSerializer, RegisterSerializer, CourseSerializer,
     StudentCourseSerializer, AttendanceSerializer, AssignmentSerializer,
     SubmissionSerializer, AnonymousSubmissionSerializer, PollSerializer,
     PollResponseSerializer, LectureSummarySerializer, CommentSerializer,
-    AttendanceSessionSerializer
+    AttendanceSessionSerializer, LectureSerializer
 )
 
 User = get_user_model()
@@ -166,6 +166,80 @@ class CourseViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
+# ──────────────────────────── Lecture Views ────────────────────────────
+
+class LectureViewSet(viewsets.ModelViewSet):
+    """
+    Lectures of a course. Lecturers create/edit lectures in their own courses;
+    students can only read lectures of courses they're enrolled in.
+    """
+    serializer_class = LectureSerializer
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.role == 'lecturer':
+            qs = Lecture.objects.filter(course__lecturer=user)
+        else:
+            enrolled_ids = StudentCourse.objects.filter(student=user).values_list('course_id', flat=True)
+            qs = Lecture.objects.filter(course_id__in=enrolled_ids)
+
+        course_id = self.request.query_params.get('course_id')
+        if course_id:
+            qs = qs.filter(course_id=course_id)
+        return qs.select_related('course')
+
+    def perform_create(self, serializer):
+        if self.request.user.role != 'lecturer':
+            raise permissions.PermissionDenied("Only lecturers can create lectures.")
+        if serializer.validated_data['course'].lecturer != self.request.user:
+            raise permissions.PermissionDenied("Not your course.")
+        serializer.save()
+
+    def perform_update(self, serializer):
+        if self.request.user.role != 'lecturer' or serializer.instance.course.lecturer != self.request.user:
+            raise permissions.PermissionDenied("Not your course.")
+        lecture = serializer.save()
+        # Keep the copied date on attendance records in sync with the lecture
+        lecture.attendances.update(date=lecture.date)
+
+    @action(detail=True, methods=['get'])
+    def roster(self, request, pk=None):
+        """
+        Lecturer only: every enrolled student with their status in this lecture
+        (status is null if they haven't checked in), plus the active check-in code.
+        """
+        lecture = self.get_object()
+        if request.user.role != 'lecturer':
+            return Response({'error': 'Only lecturers'}, status=403)
+
+        records = {a.student_id: a for a in lecture.attendances.all()}
+        enrollments = (
+            StudentCourse.objects.filter(course=lecture.course)
+            .select_related('student')
+            .order_by('student__first_name', 'student__username')
+        )
+        students = []
+        for e in enrollments:
+            s = e.student
+            record = records.get(s.id)
+            students.append({
+                'student_id': s.id,
+                'student_name': f"{s.first_name} {s.last_name}".strip() or s.username,
+                'username': s.username,
+                'status': record.status if record else None,
+                'signed_via': record.signed_via if record else None,
+                'checked_in_at': record.created_at if record else None,
+            })
+
+        session = lecture.sessions.filter(is_active=True, expires_at__gt=timezone.now()).order_by('-created_at').first()
+        return Response({
+            'lecture': LectureSerializer(lecture, context={'request': request}).data,
+            'students': students,
+            'active_session': AttendanceSessionSerializer(session).data if session else None,
+        })
+
+
 # ──────────────────────────── Attendance Views ────────────────────────────
 
 class AttendanceViewSet(viewsets.ModelViewSet):
@@ -213,23 +287,27 @@ def _generate_sound_token(length=6):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def start_attendance_session(request):
-    """Lecturer starts an attendance session and gets a sound token."""
+    """Lecturer starts a check-in for one lecture and gets a sound token."""
     if request.user.role != 'lecturer':
         return Response({'error': 'Only lecturers can start sessions'}, status=403)
 
-    course_id = request.data.get('course_id')
+    lecture_id = request.data.get('lecture_id')
+    if not lecture_id:
+        return Response({'error': 'lecture_id is required'}, status=400)
     try:
-        course = Course.objects.get(id=course_id, lecturer=request.user)
-    except Course.DoesNotExist:
-        return Response({'error': 'Course not found or not yours'}, status=404)
+        lecture = Lecture.objects.select_related('course').get(id=lecture_id, course__lecturer=request.user)
+    except Lecture.DoesNotExist:
+        return Response({'error': 'Lecture not found or not yours'}, status=404)
+    course = lecture.course
 
-    # Deactivate any existing active sessions for this course
+    # Only one active check-in per course at a time
     AttendanceSession.objects.filter(course=course, is_active=True).update(is_active=False)
 
     # Create new session with unique 6-character acoustic token
     token = _generate_sound_token()
     session = AttendanceSession.objects.create(
         course=course,
+        lecture=lecture,
         sound_token=token,
         expires_at=timezone.now() + timedelta(minutes=15)
     )
@@ -250,31 +328,37 @@ def sign_attendance_sound(request):
         return Response({'error': 'Token is required'}, status=400)
 
     try:
-        session = AttendanceSession.objects.get(
+        session = AttendanceSession.objects.select_related('lecture').get(
             sound_token=token,
             is_active=True,
-            expires_at__gt=timezone.now()
+            expires_at__gt=timezone.now(),
+            lecture__isnull=False,
         )
     except AttendanceSession.DoesNotExist:
         return Response({'error': 'Invalid or expired session'}, status=400)
+    lecture = session.lecture
 
     # Check student is enrolled
     if not StudentCourse.objects.filter(student=request.user, course=session.course).exists():
         return Response({'error': 'You are not enrolled in this course'}, status=403)
 
-    # Create or update attendance
     attendance, created = Attendance.objects.get_or_create(
-        course=session.course,
+        lecture=lecture,
         student=request.user,
-        date=date.today(),
-        defaults={'status': 'present', 'signed_via': 'sound'}
+        defaults={'course': lecture.course, 'date': lecture.date, 'status': 'present', 'signed_via': 'sound'}
     )
 
     if not created:
-        return Response({'message': 'Already signed in today'})
+        if attendance.status == 'absent':
+            # Was marked absent earlier, but is here now
+            attendance.status = 'present'
+            attendance.signed_via = 'sound'
+            attendance.save()
+        else:
+            return Response({'message': f'Already checked in to lecture {lecture.number}'})
 
     return Response({
-        'message': 'Attendance signed successfully',
+        'message': f'Checked in to lecture {lecture.number}',
         'attendance': AttendanceSerializer(attendance).data
     }, status=201)
 
@@ -282,28 +366,28 @@ def sign_attendance_sound(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def manual_attendance(request):
-    """Lecturer manually marks a student's attendance."""
+    """Lecturer manually sets a student's status in a lecture."""
     if request.user.role != 'lecturer':
         return Response({'error': 'Only lecturers can manually mark attendance'}, status=403)
 
-    course_id = request.data.get('course_id')
+    lecture_id = request.data.get('lecture_id')
     student_id = request.data.get('student_id')
     att_status = request.data.get('status', 'present')
-    att_date = request.data.get('date', str(date.today()))
+    if att_status not in dict(Attendance.STATUS_CHOICES):
+        return Response({'error': 'Invalid status'}, status=400)
 
     try:
-        course = Course.objects.get(id=course_id, lecturer=request.user)
-    except Course.DoesNotExist:
-        return Response({'error': 'Course not found or not yours'}, status=404)
+        lecture = Lecture.objects.select_related('course').get(id=lecture_id, course__lecturer=request.user)
+    except Lecture.DoesNotExist:
+        return Response({'error': 'Lecture not found or not yours'}, status=404)
 
-    if not StudentCourse.objects.filter(student_id=student_id, course=course).exists():
+    if not StudentCourse.objects.filter(student_id=student_id, course=lecture.course).exists():
         return Response({'error': 'Student not enrolled in this course'}, status=400)
 
     attendance, created = Attendance.objects.update_or_create(
-        course=course,
+        lecture=lecture,
         student_id=student_id,
-        date=att_date,
-        defaults={'status': att_status, 'signed_via': 'manual'}
+        defaults={'course': lecture.course, 'date': lecture.date, 'status': att_status, 'signed_via': 'manual'}
     )
 
     return Response(AttendanceSerializer(attendance).data, status=201 if created else 200)
@@ -349,21 +433,29 @@ def export_attendance_csv(request, course_id):
     response['Content-Disposition'] = f'attachment; filename="attendance_{course.code}.csv"'
 
     writer = csv.writer(response)
-    writer.writerow(['Course Code', 'Course Name', 'Student Username', 'Student Full Name', 'Student Email', 'Date', 'Status', 'Verification Method'])
+    writer.writerow(['Course Code', 'Course Name', 'Lecture', 'Topic', 'Date',
+                     'Student Username', 'Student Full Name', 'Student Email', 'Status', 'Verification Method'])
 
-    attendances = Attendance.objects.filter(course=course).select_related('student').order_by('-date', 'student__username')
-    for att in attendances:
-        full_name = f"{att.student.first_name} {att.student.last_name}".strip() or att.student.username
-        writer.writerow([
-            course.code,
-            course.name,
-            att.student.username,
-            full_name,
-            att.student.email or 'N/A',
-            str(att.date),
-            att.status.capitalize(),
-            att.signed_via.capitalize()
-        ])
+    # One row per lecture per enrolled student. Students who never checked in are "Absent".
+    students = [e.student for e in StudentCourse.objects.filter(course=course)
+                .select_related('student').order_by('student__username')]
+    for lecture in course.lectures.order_by('number'):
+        records = {a.student_id: a for a in lecture.attendances.all()}
+        for student in students:
+            att = records.get(student.id)
+            full_name = f"{student.first_name} {student.last_name}".strip() or student.username
+            writer.writerow([
+                course.code,
+                course.name,
+                lecture.number,
+                lecture.topic,
+                str(lecture.date),
+                student.username,
+                full_name,
+                student.email or 'N/A',
+                att.status.capitalize() if att else 'Absent',
+                att.signed_via.capitalize() if att else '',
+            ])
 
     return response
 

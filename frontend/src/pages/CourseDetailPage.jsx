@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   getCourses, getCourseStudents, enrollStudent,
-  getAttendance, startAttendanceSession, signAttendanceSound, manualAttendance,
+  getLectures, signAttendanceSound,
   downloadAttendanceCSV,
   getAssignments, createAssignment,
   getSubmissions, createSubmission, compareSubmissions,
@@ -11,22 +11,21 @@ import {
   getComments, createComment,
   getSummaries, generateSummary,
 } from '../services/api';
-import { playSoundToken, startListeningForSound } from '../services/soundAuth';
+import { startListeningForSound } from '../services/soundAuth';
+import usePolling from '../hooks/usePolling';
 import {
   Typography, Box, Tabs, Tab, Grid, Card, Button, TextField, LinearProgress,
   Table, TableHead, TableRow, TableCell, TableBody, Dialog, DialogTitle, DialogContent,
-  DialogActions, FormControl, InputLabel, Select, MenuItem, Switch, FormControlLabel,
-  Divider, Link,
+  DialogActions, Switch, FormControlLabel, Divider, Link,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import MicIcon from '@mui/icons-material/Mic';
 import StopIcon from '@mui/icons-material/Stop';
 import DownloadIcon from '@mui/icons-material/Download';
 import { PageHeader, SectionTitle, EmptyState, Loading, Toast } from '../components/ui';
-import { ScoreChip } from '../components/StatusChips';
+import { ScoreChip, AttendanceStatusChip } from '../components/StatusChips';
 import FeedbackText from '../components/FeedbackText';
-import AttendanceTable from '../components/AttendanceTable';
+import LecturerAttendance, { formatLectureDate } from '../components/LecturerAttendance';
 import AssignmentCard from '../components/AssignmentCard';
 import {
   SubmitSolutionDialog, ComparisonDialog, CreateAssignmentDialog,
@@ -41,19 +40,22 @@ export default function CourseDetailPage() {
   const isLecturer = user?.role === 'lecturer';
 
   const [course, setCourse] = useState(null);
-  const [tab, setTab] = useState(0);
+  // The open tab lives in the URL (?tab=polls), so links can open a specific tab
+  // and the browser's back button works between tabs.
+  const TAB_KEYS = ['attendance', 'assignments', 'polls', 'summaries', 'discussion', 'students'];
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = TAB_KEYS.indexOf(searchParams.get('tab'));
+  const tab = requestedTab === -1 || (requestedTab === 5 && !isLecturer) ? 0 : requestedTab;
+  const setTab = (index) => setSearchParams({ tab: TAB_KEYS[index] });
   const [msg, setMsg] = useState({ text: '', type: 'info' });
 
-  // Attendance state
-  const [attendance, setAttendance] = useState([]);
-  const [session, setSession] = useState(null);
+  // Attendance state (the lecturer's side lives in <LecturerAttendance />)
+  const [myLectures, setMyLectures] = useState([]); // student: lectures with my_status
   const [soundToken, setSoundToken] = useState('');
-  const [manualData, setManualData] = useState({ student_id: '', status: 'present' });
   const [students, setStudents] = useState([]);
   const [showManualBox, setShowManualBox] = useState(false);
 
-  // Audio state
-  const [isPlayingSound, setIsPlayingSound] = useState(false);
+  // Audio state (student listening)
   const [isListening, setIsListening] = useState(false);
   const [audioStatus, setAudioStatus] = useState('');
   const [spectrumData, setSpectrumData] = useState({ freq: 0, energy: 0 });
@@ -111,8 +113,8 @@ export default function CourseDetailPage() {
     const courseId = parseInt(id);
     switch (t) {
       case 0: // Attendance
-        getAttendance(courseId).then((r) => setAttendance(r.data));
         if (isLecturer) getCourseStudents(courseId).then((r) => setStudents(r.data));
+        else loadMyLectures();
         break;
       case 1: // Assignments
         getAssignments(courseId).then((r) => setAssignments(r.data));
@@ -134,45 +136,20 @@ export default function CourseDetailPage() {
     }
   };
 
+  // Live updates: while the Polls or Discussion tab is open, re-fetch it every
+  // 3 seconds so new votes and messages from others appear without a reload.
+  const LIVE_TABS = [2, 4];
+  usePolling(() => loadTabData(tab), 3000, Boolean(course) && LIVE_TABS.includes(tab));
+
   const showMsg = (text, type = 'info') => {
     setMsg({ text, type });
     setTimeout(() => setMsg({ text: '', type: 'info' }), 4000);
   };
 
-  // ── Attendance Handlers ──
-  const handleStartSession = async () => {
-    try {
-      const res = await startAttendanceSession(parseInt(id));
-      setSession(res.data);
-      setAudioStatus('');
-      showMsg('Check-in started', 'success');
-    } catch (err) {
-      showMsg('Failed to start check-in', 'error');
-    }
-  };
-
-  const handlePlaySound = async () => {
-    if (!session?.sound_token) {
-      showMsg('Start a check-in first', 'warning');
-      return;
-    }
-    setIsPlayingSound(true);
-    setAudioStatus('Playing sound…');
-    try {
-      await playSoundToken(session.sound_token, (prog) => {
-        if (prog.completed) {
-          setIsPlayingSound(false);
-          setAudioStatus('Done. Play again if someone missed it.');
-        } else {
-          setAudioStatus(`Playing tone ${prog.index + 1} of ${prog.total}…`);
-        }
-      });
-    } catch (err) {
-      setIsPlayingSound(false);
-      setAudioStatus('');
-      showMsg('Could not play sound', 'error');
-    }
-  };
+  // ── Attendance Handlers (student) ──
+  function loadMyLectures() {
+    getLectures(parseInt(id)).then((r) => setMyLectures(r.data));
+  }
 
   const handleStartListening = async () => {
     setIsListening(true);
@@ -186,7 +163,7 @@ export default function CourseDetailPage() {
             const res = await signAttendanceSound(detectedToken);
             setAudioStatus('');
             showMsg(res.data.message || 'You are checked in', 'success');
-            getAttendance(parseInt(id)).then((r) => setAttendance(r.data));
+            loadMyLectures();
           } catch (err) {
             // A code that was misheard looks to the server like a wrong code.
             setAudioStatus(`Heard "${detectedToken}", but it doesn't match the lecturer's code.`);
@@ -226,25 +203,12 @@ export default function CourseDetailPage() {
       const res = await signAttendanceSound(soundToken.trim().toUpperCase());
       showMsg(res.data.message || 'You are checked in', 'success');
       setSoundToken('');
-      getAttendance(parseInt(id)).then((r) => setAttendance(r.data));
+      loadMyLectures();
     } catch (err) {
-      showMsg(err.response?.data?.error || err.response?.data?.message || 'Check-in failed', 'error');
-    }
-  };
-
-  const handleManualAttendance = async () => {
-    if (!manualData.student_id) return;
-    try {
-      await manualAttendance({
-        course_id: parseInt(id),
-        student_id: manualData.student_id,
-        status: manualData.status,
-      });
-      showMsg('Attendance saved', 'success');
-      setShowManualBox(false);
-      getAttendance(parseInt(id)).then((r) => setAttendance(r.data));
-    } catch (err) {
-      showMsg(err.response?.data?.error || 'Failed', 'error');
+      showMsg(
+        err.response?.status === 400 ? "That code isn't valid. Check it and try again." : err.response?.data?.error || 'Check-in failed',
+        'error',
+      );
     }
   };
 
@@ -330,7 +294,9 @@ export default function CourseDetailPage() {
   const handleVote = async (pollId, optIdx) => {
     try {
       await respondToPoll(pollId, optIdx);
-      showMsg('Vote recorded', 'success');
+      // Show the choice in green right away, before the next refresh
+      setPolls((prev) => prev.map((p) => (p.id === pollId ? { ...p, my_vote: optIdx } : p)));
+      showMsg('Your vote was recorded', 'success');
       loadTabData(2);
     } catch (err) {
       showMsg(err.response?.data?.error || 'Vote failed', 'error');
@@ -391,9 +357,6 @@ export default function CourseDetailPage() {
   if (!course) return <Loading />;
 
   const studentCount = students.length || course.student_count || 0;
-  const expiresAt = session?.expires_at
-    ? new Date(session.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : null;
 
   return (
     <>
@@ -430,100 +393,11 @@ export default function CourseDetailPage() {
       </Tabs>
 
       {/* ───────────── Attendance ───────────── */}
-      {tab === 0 && (
+      {tab === 0 && isLecturer && <LecturerAttendance course={course} showMsg={showMsg} />}
+
+      {tab === 0 && !isLecturer && (
         <>
-          {isLecturer ? (
-            <Card sx={{ p: 3, mb: 4 }}>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
-                <Box sx={{ maxWidth: 480 }}>
-                  <Typography variant="h6">Sound check-in</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                    Play a short sound in class. Students' phones hear it and check them in automatically.
-                  </Typography>
-                </Box>
-                <Box sx={{ display: 'flex', gap: 1 }}>
-                  <Button color="inherit" onClick={() => setShowManualBox(!showManualBox)} sx={{ color: 'text.secondary' }}>
-                    {showManualBox ? 'Close' : 'Mark manually'}
-                  </Button>
-                  <Button variant={session ? 'outlined' : 'contained'} onClick={handleStartSession}>
-                    {session ? 'New code' : 'Start check-in'}
-                  </Button>
-                </Box>
-              </Box>
-
-              {session && (
-                <Box
-                  sx={{
-                    mt: 3,
-                    p: 3,
-                    bgcolor: 'background.default',
-                    borderRadius: 2,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 2,
-                  }}
-                >
-                  <Box>
-                    <Typography variant="overline" color="text.secondary">Check-in code</Typography>
-                    <Typography sx={{ ...monoSx, fontSize: '2.25rem', fontWeight: 700, letterSpacing: 6, lineHeight: 1.2 }}>
-                      {session.sound_token}
-                    </Typography>
-                    {expiresAt && (
-                      <Typography variant="caption" color="text.secondary">Valid until {expiresAt}</Typography>
-                    )}
-                  </Box>
-                  <Button
-                    variant="contained"
-                    size="large"
-                    startIcon={<VolumeUpIcon />}
-                    disabled={isPlayingSound}
-                    onClick={handlePlaySound}
-                  >
-                    {isPlayingSound ? 'Playing…' : 'Play sound'}
-                  </Button>
-                </Box>
-              )}
-
-              {audioStatus && (
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>{audioStatus}</Typography>
-              )}
-
-              {showManualBox && (
-                <Box sx={{ mt: 3, pt: 3, borderTop: '1px solid', borderColor: 'divider', display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-                  <FormControl sx={{ minWidth: 220 }}>
-                    <InputLabel>Student</InputLabel>
-                    <Select
-                      value={manualData.student_id}
-                      label="Student"
-                      onChange={(e) => setManualData({ ...manualData, student_id: e.target.value })}
-                    >
-                      {students.map((s) => (
-                        <MenuItem key={s.student} value={s.student}>{s.student_name}</MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  <FormControl sx={{ minWidth: 140 }}>
-                    <InputLabel>Status</InputLabel>
-                    <Select
-                      value={manualData.status}
-                      label="Status"
-                      onChange={(e) => setManualData({ ...manualData, status: e.target.value })}
-                    >
-                      <MenuItem value="present">Present</MenuItem>
-                      <MenuItem value="late">Late</MenuItem>
-                      <MenuItem value="absent">Absent</MenuItem>
-                    </Select>
-                  </FormControl>
-                  <Button variant="contained" disabled={!manualData.student_id} onClick={handleManualAttendance}>
-                    Save
-                  </Button>
-                </Box>
-              )}
-            </Card>
-          ) : (
-            <Card sx={{ p: { xs: 3, sm: 4 }, mb: 4, textAlign: 'center' }}>
+          <Card sx={{ p: { xs: 3, sm: 4 }, mb: 4, textAlign: 'center' }}>
               <Typography variant="h6">Check in</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 420, mx: 'auto', mt: 0.5, mb: 3 }}>
                 When your lecturer plays the sound, tap Listen and keep your phone nearby.
@@ -576,11 +450,38 @@ export default function CourseDetailPage() {
                   </Box>
                 )}
               </Box>
+          </Card>
+
+          <SectionTitle>Your attendance</SectionTitle>
+          {myLectures.length === 0 ? (
+            <EmptyState title="No lectures yet" description="Lectures will appear here once your lecturer creates them." />
+          ) : (
+            <Card>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Lecture</TableCell>
+                    <TableCell>Date</TableCell>
+                    <TableCell align="right">Status</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {myLectures.map((l) => (
+                    <TableRow key={l.id}>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 500 }}>Lecture {l.number}</Typography>
+                        {l.topic && <Typography variant="caption" color="text.secondary">{l.topic}</Typography>}
+                      </TableCell>
+                      <TableCell sx={{ color: 'text.secondary' }}>
+                        {formatLectureDate(l.date, { day: 'numeric', month: 'short' })}
+                      </TableCell>
+                      <TableCell align="right"><AttendanceStatusChip status={l.my_status} /></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </Card>
           )}
-
-          <SectionTitle>{isLecturer ? 'Attendance log' : 'Your attendance'}</SectionTitle>
-          <AttendanceTable records={attendance} showStudent={isLecturer} />
         </>
       )}
 
