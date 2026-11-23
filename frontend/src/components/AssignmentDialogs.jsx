@@ -22,13 +22,12 @@ export function SubmitSolutionDialog({ assignment, open, value, onChange, onClos
           fullWidth
           multiline
           minRows={10}
-          placeholder="Paste your code here"
+          placeholder="Write your answer or paste your code here"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          sx={{ '& textarea': { fontFamily: 'ui-monospace, Consolas, monospace', fontSize: '0.875rem' } }}
         />
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-          Your code is reviewed automatically and you'll get a score with feedback.
+          Your answer is reviewed by AI against the assignment instructions. You'll get a score and feedback (takes a few seconds).
         </Typography>
       </DialogContent>
       <DialogActions>

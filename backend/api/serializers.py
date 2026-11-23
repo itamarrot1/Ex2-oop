@@ -157,8 +157,9 @@ class SubmissionSerializer(serializers.ModelSerializer):
         model = Submission
         fields = ['id', 'assignment', 'assignment_title', 'course_code', 'course_name',
                   'student', 'student_name', 'code_content',
-                  'llm_feedback', 'score', 'submitted_at']
-        read_only_fields = ['id', 'student', 'submitted_at', 'llm_feedback', 'score']
+                  'llm_feedback', 'score', 'review_status', 'review_error', 'submitted_at']
+        read_only_fields = ['id', 'student', 'submitted_at', 'llm_feedback', 'score',
+                            'review_status', 'review_error']
 
     def get_student_name(self, obj):
         return f"{obj.student.first_name} {obj.student.last_name}".strip() or obj.student.username

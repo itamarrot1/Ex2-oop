@@ -17,8 +17,9 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .llm_service import evaluate_code_submission
-from .gemini_service import GeminiError, is_supported_audio, summarize_lecture_audio, AUDIO_MIME_TYPES
+from .gemini_service import (
+    GeminiError, is_supported_audio, summarize_lecture_audio, review_submission, AUDIO_MIME_TYPES,
+)
 from .models import (
     Course, StudentCourse, Attendance, Assignment,
     Submission, Poll, PollResponse, LectureSummary,
@@ -573,6 +574,32 @@ class AssignmentViewSet(viewsets.ModelViewSet):
 
 # ──────────────────────────── Submission Views ────────────────────────────
 
+def _review_submission(submission):
+    """
+    Ask the AI to grade a submission and save the result on it.
+    On failure the submission keeps no score and is marked "failed", so it can be
+    retried later with "Review again" — no made-up score is ever shown.
+    """
+    try:
+        course = submission.assignment.course
+        score, feedback = review_submission(
+            title=submission.assignment.title,
+            instructions=submission.assignment.prompt_text,
+            submission=submission.code_content,  # the student's answer (code or text)
+            course=f'{course.code} - {course.name}',
+        )
+        submission.score = score
+        submission.llm_feedback = feedback
+        submission.review_status = 'ready'
+        submission.review_error = ''
+    except GeminiError as e:
+        submission.score = None
+        submission.llm_feedback = ''
+        submission.review_status = 'failed'
+        submission.review_error = str(e)
+    submission.save()
+
+
 class SubmissionViewSet(viewsets.ModelViewSet):
     serializer_class = SubmissionSerializer
 
@@ -602,22 +629,20 @@ class SubmissionViewSet(viewsets.ModelViewSet):
             raise permissions.PermissionDenied("Not enrolled in this course.")
 
         code = serializer.validated_data.get('code_content', '')
-        score, feedback = evaluate_code_submission(
-            assignment_title=assignment.title,
-            prompt_text=assignment.prompt_text,
-            code_content=code
-        )
 
-        # Update or create submission
+        # Save the code first, so the submission is never lost even if the AI is unavailable
         submission, created = Submission.objects.update_or_create(
             assignment=assignment,
             student=request.user,
             defaults={
                 'code_content': code,
-                'score': score,
-                'llm_feedback': feedback,
+                'score': None,
+                'llm_feedback': '',
+                'review_status': 'pending',
+                'review_error': '',
             }
         )
+        _review_submission(submission)
 
         return Response(
             SubmissionSerializer(submission).data,
@@ -634,15 +659,7 @@ class SubmissionViewSet(viewsets.ModelViewSet):
         if request.user.role == 'lecturer' and submission.assignment.course.lecturer != request.user:
             return Response({'error': 'Unauthorized'}, status=403)
 
-        score, feedback = evaluate_code_submission(
-            assignment_title=submission.assignment.title,
-            prompt_text=submission.assignment.prompt_text,
-            code_content=submission.code_content
-        )
-        submission.score = score
-        submission.llm_feedback = feedback
-        submission.save()
-
+        _review_submission(submission)
         return Response(SubmissionSerializer(submission).data)
 
 

@@ -66,11 +66,15 @@ export default function AssignmentsPage() {
     if (!submissionText.trim() || !selectedAssignment) return;
     setIsSubmitting(true);
     try {
-      await createSubmission({
+      const res = await createSubmission({
         assignment: selectedAssignment.id,
         code_content: submissionText,
       });
-      showMsg('Submitted. Your feedback is ready in Submissions.', 'success');
+      if (res.data.review_status === 'ready') {
+        showMsg(`Submitted. Score: ${res.data.score}/100. See the feedback in Submissions.`, 'success');
+      } else {
+        showMsg('Submitted. The AI review isn\'t available right now; use "Review again" in Submissions.', 'warning');
+      }
       setOpenSubmitDialog(false);
       setSubmissionText('');
       fetchData();

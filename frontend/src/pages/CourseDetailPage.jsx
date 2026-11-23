@@ -233,11 +233,15 @@ export default function CourseDetailPage() {
     if (!submissionText.trim() || !selectedAssignment) return;
     setIsSubmitting(true);
     try {
-      await createSubmission({
+      const res = await createSubmission({
         assignment: selectedAssignment.id,
         code_content: submissionText,
       });
-      showMsg('Submitted. Your feedback is ready in Submissions.', 'success');
+      if (res.data.review_status === 'ready') {
+        showMsg(`Submitted. Score: ${res.data.score}/100. See the feedback in Submissions.`, 'success');
+      } else {
+        showMsg('Submitted. The AI review isn\'t available right now; use "Review again" in Submissions.', 'warning');
+      }
       setOpenSubmitModal(false);
       setSubmissionText('');
       loadTabData(1);
@@ -543,7 +547,6 @@ export default function CourseDetailPage() {
                     <Box
                       component="pre"
                       sx={{
-                        ...monoSx,
                         m: 0,
                         mb: 2,
                         p: 2,
@@ -551,14 +554,24 @@ export default function CourseDetailPage() {
                         border: '1px solid',
                         borderColor: 'divider',
                         borderRadius: 2,
-                        fontSize: '0.8125rem',
+                        fontFamily: 'inherit',
+                        fontSize: '0.875rem',
+                        whiteSpace: 'pre-wrap', // keeps code indentation, wraps long text lines
                         overflow: 'auto',
                         maxHeight: 200,
                       }}
                     >
                       {s.code_content}
                     </Box>
-                    <FeedbackText text={s.llm_feedback} />
+                    {s.review_status === 'ready'
+                      ? <FeedbackText text={s.llm_feedback} />
+                      : (
+                        <Typography variant="body2" color="text.secondary">
+                          {s.review_status === 'failed'
+                            ? `AI review not available: ${s.review_error} (use "Review again" in Submissions)`
+                            : 'AI review pending.'}
+                        </Typography>
+                      )}
                   </Box>
                 ))
               )}

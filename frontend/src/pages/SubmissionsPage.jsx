@@ -4,7 +4,7 @@ import { getSubmissions, triggerSubmissionReview, getCourses } from '../services
 import { useNavigate } from 'react-router-dom';
 import {
   Box, Button, Typography, Grid, Accordion, AccordionSummary, AccordionDetails,
-  FormControl, InputLabel, Select, MenuItem,
+  FormControl, InputLabel, Select, MenuItem, LinearProgress, Alert,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { PageHeader, EmptyState, Loading, Toast } from '../components/ui';
@@ -20,6 +20,7 @@ export default function SubmissionsPage() {
   const [courses, setCourses] = useState([]);
   const [courseFilter, setCourseFilter] = useState('all'); // course code, or 'all'
   const [loading, setLoading] = useState(true);
+  const [reviewingId, setReviewingId] = useState(null); // submission currently being re-reviewed
   const [msg, setMsg] = useState({ text: '', type: 'info' });
 
   const fetchData = async () => {
@@ -44,12 +45,16 @@ export default function SubmissionsPage() {
   };
 
   const handleReRunReview = async (id) => {
+    setReviewingId(id);
     try {
-      await triggerSubmissionReview(id);
-      showMsg('Review updated', 'success');
-      fetchData();
+      const res = await triggerSubmissionReview(id);
+      setSubmissions((prev) => prev.map((s) => (s.id === id ? res.data : s)));
+      if (res.data.review_status === 'ready') showMsg(`Reviewed. Score: ${res.data.score}/100`, 'success');
+      else showMsg('The AI review isn\'t available right now. Try again in a minute.', 'warning');
     } catch (err) {
-      showMsg('Re-evaluation failed', 'error');
+      showMsg('Review failed', 'error');
+    } finally {
+      setReviewingId(null);
     }
   };
 
@@ -124,7 +129,7 @@ export default function SubmissionsPage() {
               <AccordionDetails sx={{ px: 2.5, pb: 2.5, borderTop: '1px solid', borderColor: 'divider' }}>
                 <Grid container spacing={3} sx={{ pt: 1 }}>
                   <Grid size={{ xs: 12, md: 6 }}>
-                    <Typography variant="overline" color="text.secondary">Code</Typography>
+                    <Typography variant="overline" color="text.secondary">Answer</Typography>
                     <Box
                       component="pre"
                       sx={{
@@ -135,8 +140,9 @@ export default function SubmissionsPage() {
                         borderColor: 'divider',
                         borderRadius: 2,
                         overflow: 'auto',
-                        fontSize: '0.8125rem',
-                        fontFamily: 'ui-monospace, Consolas, monospace',
+                        whiteSpace: 'pre-wrap', // keeps code indentation, wraps long text lines
+                        fontSize: '0.875rem',
+                        fontFamily: 'inherit',
                         maxHeight: 360,
                       }}
                     >
@@ -147,11 +153,21 @@ export default function SubmissionsPage() {
                   <Grid size={{ xs: 12, md: 6 }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <Typography variant="overline" color="text.secondary">Feedback</Typography>
-                      <Button size="small" onClick={() => handleReRunReview(s.id)}>Review again</Button>
+                      <Button size="small" disabled={reviewingId === s.id} onClick={() => handleReRunReview(s.id)}>
+                        {reviewingId === s.id ? 'Reviewing…' : 'Review again'}
+                      </Button>
                     </Box>
-                    {s.llm_feedback
-                      ? <FeedbackText text={s.llm_feedback} />
-                      : <Typography variant="body2" color="text.secondary">Review in progress…</Typography>}
+                    {reviewingId === s.id && <LinearProgress sx={{ mb: 1.5, borderRadius: 3 }} />}
+                    {s.review_status === 'ready' && <FeedbackText text={s.llm_feedback} />}
+                    {s.review_status === 'failed' && (
+                      <Alert severity="warning">
+                        The AI review isn't available right now. Your submission is saved; click "Review again" later.
+                        <Typography variant="caption" component="div" sx={{ mt: 0.5, opacity: 0.8 }}>{s.review_error}</Typography>
+                      </Alert>
+                    )}
+                    {s.review_status === 'pending' && (
+                      <Typography variant="body2" color="text.secondary">Review pending…</Typography>
+                    )}
                   </Grid>
                 </Grid>
               </AccordionDetails>

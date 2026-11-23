@@ -126,9 +126,16 @@ class Submission(models.Model):
     """A student's submission for an assignment, with LLM feedback."""
     assignment = models.ForeignKey(Assignment, on_delete=models.CASCADE, related_name='submissions')
     student = models.ForeignKey(User, on_delete=models.CASCADE, related_name='submissions')
+    REVIEW_STATUS_CHOICES = [
+        ('pending', 'Pending'),   # saved, AI review not done yet
+        ('ready', 'Ready'),       # score + feedback available
+        ('failed', 'Failed'),     # AI unavailable; can be retried ("Review again")
+    ]
     code_content = models.TextField()
     llm_feedback = models.TextField(blank=True, default='')
     score = models.FloatField(null=True, blank=True)
+    review_status = models.CharField(max_length=10, choices=REVIEW_STATUS_CHOICES, default='pending')
+    review_error = models.TextField(blank=True, default='')
     submitted_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

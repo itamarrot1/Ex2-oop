@@ -25,7 +25,7 @@ cd ..\frontend
 npm install
 ```
 
-**AI lecture summaries (optional):** copy `backend/.env.example` to `backend/.env` and set `GEMINI_API_KEY` (free key from [Google AI Studio](https://aistudio.google.com)). Restart the backend after changing it. Note: on Gemini's free tier, Google may use uploaded content to improve its products.
+**AI features (lecture summaries, homework review):** copy `backend/.env.example` to `backend/.env` and set `GEMINI_API_KEY` (free key from [Google AI Studio](https://aistudio.google.com)). Restart the backend after changing it. Note: on Gemini's free tier, Google may use uploaded content to improve its products.
 
 ## Run
 
