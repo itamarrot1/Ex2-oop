@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ThemeProvider, CssBaseline, Box, Container } from '@mui/material';
-import theme from './theme';
+import { Box, Container } from '@mui/material';
+import { ColorModeProvider } from './context/ColorModeContext';
 import Navbar from './components/Navbar';
 import NewPollNotifier from './components/NewPollNotifier';
 import { Loading } from './components/ui';
@@ -52,13 +52,12 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
+    <ColorModeProvider>
       <BrowserRouter>
         <AuthProvider>
           <AppRoutes />
         </AuthProvider>
       </BrowserRouter>
-    </ThemeProvider>
+    </ColorModeProvider>
   );
 }

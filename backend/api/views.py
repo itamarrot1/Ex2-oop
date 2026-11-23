@@ -645,6 +645,19 @@ class PollViewSet(viewsets.ModelViewSet):
             raise permissions.PermissionDenied("Not your course.")
         serializer.save()
 
+    def _require_owner(self, poll):
+        if self.request.user.role != 'lecturer' or poll.course.lecturer != self.request.user:
+            raise permissions.PermissionDenied("Only the course lecturer can change this poll.")
+
+    def perform_update(self, serializer):
+        # Used to close/reopen a poll: PATCH {"is_active": false}
+        self._require_owner(serializer.instance)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._require_owner(instance)
+        instance.delete()  # its responses are deleted with it (CASCADE)
+
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])

@@ -7,7 +7,7 @@ import {
   downloadAttendanceCSV,
   getAssignments, createAssignment,
   getSubmissions, createSubmission, compareSubmissions,
-  getPolls, createPoll, respondToPoll,
+  getPolls, createPoll, respondToPoll, setPollOpen, deletePoll,
   getComments, createComment,
   getSummaries, generateSummary,
 } from '../services/api';
@@ -300,6 +300,26 @@ export default function CourseDetailPage() {
       loadTabData(2);
     } catch (err) {
       showMsg(err.response?.data?.error || 'Vote failed', 'error');
+    }
+  };
+
+  const handleTogglePollOpen = async (poll) => {
+    try {
+      await setPollOpen(poll.id, !poll.is_active);
+      showMsg(poll.is_active ? 'Poll closed. No more answers are accepted.' : 'Poll reopened', 'success');
+      loadTabData(2);
+    } catch (err) {
+      showMsg(err.response?.data?.detail || 'Could not update poll', 'error');
+    }
+  };
+
+  const handleDeletePoll = async (poll) => {
+    try {
+      await deletePoll(poll.id);
+      setPolls((prev) => prev.filter((p) => p.id !== poll.id));
+      showMsg('Poll deleted', 'success');
+    } catch (err) {
+      showMsg(err.response?.data?.detail || 'Could not delete poll', 'error');
     }
   };
 
@@ -601,7 +621,13 @@ export default function CourseDetailPage() {
             <Grid container spacing={2}>
               {polls.map((poll) => (
                 <Grid key={poll.id} size={{ xs: 12, md: 6 }}>
-                  <PollCard poll={poll} isLecturer={isLecturer} onVote={handleVote} />
+                  <PollCard
+                    poll={poll}
+                    isLecturer={isLecturer}
+                    onVote={handleVote}
+                    onToggleOpen={handleTogglePollOpen}
+                    onDelete={handleDeletePoll}
+                  />
                 </Grid>
               ))}
             </Grid>

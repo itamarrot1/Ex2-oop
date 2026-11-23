@@ -4,11 +4,13 @@ import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import {
   Box, Card, TextField, Button, Typography, Alert, FormControlLabel, Checkbox, Link,
 } from '@mui/material';
+import ColorModeToggle from '../components/ColorModeToggle';
 
 /** Centered card layout shared by the sign-in and register pages. */
 export function AuthLayout({ title, subtitle, children }) {
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2 }}>
+      <ColorModeToggle sx={{ position: 'fixed', top: 12, right: 12 }} />
       <Box sx={{ width: '100%', maxWidth: 400 }}>
         <Typography variant="subtitle1" align="center" sx={{ fontWeight: 700, mb: 3 }}>
           Smart Classroom

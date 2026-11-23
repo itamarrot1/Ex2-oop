@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { getPolls, createPoll, respondToPoll, getCourses } from '../services/api';
+import {
+  getPolls, createPoll, respondToPoll, getCourses, setPollOpen, deletePoll,
+} from '../services/api';
 import { Grid, Button } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import { PageHeader, EmptyState, Loading, Toast } from '../components/ui';
@@ -59,6 +61,26 @@ export default function PollsPage() {
     }
   };
 
+  const handleToggleOpen = async (poll) => {
+    try {
+      await setPollOpen(poll.id, !poll.is_active);
+      showMsg(poll.is_active ? 'Poll closed. No more answers are accepted.' : 'Poll reopened', 'success');
+      fetchData();
+    } catch (err) {
+      showMsg(err.response?.data?.detail || 'Could not update poll', 'error');
+    }
+  };
+
+  const handleDeletePoll = async (poll) => {
+    try {
+      await deletePoll(poll.id);
+      setPolls((prev) => prev.filter((p) => p.id !== poll.id));
+      showMsg('Poll deleted', 'success');
+    } catch (err) {
+      showMsg(err.response?.data?.detail || 'Could not delete poll', 'error');
+    }
+  };
+
   const handleCreatePoll = async () => {
     if (!newPoll.question.trim() || !newPoll.course) {
       showMsg('Please provide a course and question', 'warning');
@@ -100,7 +122,14 @@ export default function PollsPage() {
         <Grid container spacing={2}>
           {polls.map((poll) => (
             <Grid key={poll.id} size={{ xs: 12, md: 6 }}>
-              <PollCard poll={poll} isLecturer={isLecturer} showCourse onVote={handleVote} />
+              <PollCard
+                poll={poll}
+                isLecturer={isLecturer}
+                showCourse
+                onVote={handleVote}
+                onToggleOpen={handleToggleOpen}
+                onDelete={handleDeletePoll}
+              />
             </Grid>
           ))}
         </Grid>

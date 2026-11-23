@@ -154,6 +154,8 @@ export const compareSubmissions = (assignmentId) =>
 export const getPolls = (courseId) =>
   api.get(`/polls/${courseId ? `?course_id=${courseId}` : ''}`);
 export const createPoll = (data) => api.post('/polls/', data);
+export const setPollOpen = (pollId, isActive) => api.patch(`/polls/${pollId}/`, { is_active: isActive });
+export const deletePoll = (pollId) => api.delete(`/polls/${pollId}/`);
 export const respondToPoll = (pollId, selectedOption) =>
   api.post(`/polls/${pollId}/respond/`, { selected_option: selectedOption });
 

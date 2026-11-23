@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Card, Box, Typography, Button, LinearProgress, Dialog, DialogTitle, DialogContent,
   DialogActions, TextField, FormControl, InputLabel, Select, MenuItem,
@@ -59,7 +60,8 @@ export function CreatePollDialog({ open, value, onChange, onClose, onSubmit, cou
  * voted for is green (they can still change it). Lecturers (and students on
  * closed polls) see the results.
  */
-export default function PollCard({ poll, isLecturer, showCourse, onVote }) {
+export default function PollCard({ poll, isLecturer, showCourse, onVote, onToggleOpen, onDelete }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const canVote = !isLecturer && poll.is_active;
   const hasVoted = poll.my_vote !== null && poll.my_vote !== undefined;
   const votes = `${poll.response_count} vote${poll.response_count === 1 ? '' : 's'}`;
@@ -125,6 +127,42 @@ export default function PollCard({ poll, isLecturer, showCourse, onVote }) {
           })}
         </Box>
       )}
+
+      {/* Lecturer controls */}
+      {isLecturer && (onToggleOpen || onDelete) && (
+        <Box sx={{ display: 'flex', gap: 1, mt: 2, pt: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>
+          {onToggleOpen && (
+            <Button size="small" onClick={() => onToggleOpen(poll)}>
+              {poll.is_active ? 'Close poll' : 'Reopen'}
+            </Button>
+          )}
+          {onDelete && (
+            <Button size="small" color="error" onClick={() => setConfirmDelete(true)}>Delete</Button>
+          )}
+        </Box>
+      )}
+
+      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} maxWidth="xs">
+        <DialogTitle>Delete this poll?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary">
+            "{poll.question}" and all {poll.response_count} of its votes will be permanently deleted.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmDelete(false)} color="inherit">Cancel</Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={() => {
+              setConfirmDelete(false);
+              onDelete(poll);
+            }}
+          >
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Card>
   );
 }

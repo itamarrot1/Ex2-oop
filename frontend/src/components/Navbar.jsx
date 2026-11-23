@@ -7,6 +7,7 @@ import {
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import LogoutIcon from '@mui/icons-material/Logout';
+import ColorModeToggle from './ColorModeToggle';
 
 const NAV_ITEMS = [
   { label: 'Dashboard', path: '/dashboard' },
@@ -91,6 +92,8 @@ export default function Navbar() {
         </Box>
 
         <Box sx={{ flexGrow: { xs: 1, md: 0 } }} />
+
+        <ColorModeToggle />
 
         {/* Account menu */}
         <IconButton onClick={(e) => setMenuAnchor(e.currentTarget)} aria-label="Account" sx={{ p: 0.5 }}>
