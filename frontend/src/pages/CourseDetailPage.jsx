@@ -5,7 +5,7 @@ import {
   getCourses, getCourseStudents, enrollStudent,
   getLectures, signAttendanceSound,
   downloadAttendanceCSV,
-  getAssignments, createAssignment,
+  getAssignments, createAssignment, updateAssignment, deleteAssignment,
   getSubmissions, createSubmission, compareSubmissions,
   getPolls, createPoll, respondToPoll, setPollOpen, deletePoll,
   getComments, createComment,
@@ -14,8 +14,7 @@ import { startListeningForSound } from '../services/soundAuth';
 import usePolling from '../hooks/usePolling';
 import {
   Typography, Box, Tabs, Tab, Grid, Card, Button, TextField, LinearProgress,
-  Table, TableHead, TableRow, TableCell, TableBody, Dialog, DialogTitle, DialogContent,
-  DialogActions, Switch, FormControlLabel, Divider, Link,
+  Table, TableHead, TableRow, TableCell, TableBody, Switch, FormControlLabel, Divider, Link,
   Accordion, AccordionSummary, AccordionDetails,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -25,12 +24,11 @@ import MicIcon from '@mui/icons-material/Mic';
 import StopIcon from '@mui/icons-material/Stop';
 import DownloadIcon from '@mui/icons-material/Download';
 import { PageHeader, SectionTitle, EmptyState, Loading, Toast } from '../components/ui';
-import { ScoreChip, AttendanceStatusChip } from '../components/StatusChips';
-import FeedbackText from '../components/FeedbackText';
+import { AttendanceStatusChip } from '../components/StatusChips';
 import LecturerAttendance, { formatLectureDate } from '../components/LecturerAttendance';
 import AssignmentCard from '../components/AssignmentCard';
 import {
-  SubmitSolutionDialog, ComparisonDialog, CreateAssignmentDialog,
+  SubmitSolutionDialog, ComparisonDialog, CreateAssignmentDialog, SubmissionsDialog, toDateTimeInput,
 } from '../components/AssignmentDialogs';
 import PollCard, { CreatePollDialog } from '../components/PollCard';
 
@@ -67,6 +65,7 @@ export default function CourseDetailPage() {
   const [assignments, setAssignments] = useState([]);
   const [newAssignment, setNewAssignment] = useState({ title: '', prompt_text: '', due_date: '' });
   const [openAssignDialog, setOpenAssignDialog] = useState(false);
+  const [editingAssignment, setEditingAssignment] = useState(null); // { id, title, prompt_text, due_date }
   const [selectedAssignment, setSelectedAssignment] = useState(null);
   const [submissions, setSubmissions] = useState([]);
   const [submissionText, setSubmissionText] = useState('');
@@ -226,6 +225,28 @@ export default function CourseDetailPage() {
       showMsg('Assignment published', 'success');
     } catch (err) {
       showMsg('Failed to create assignment', 'error');
+    }
+  };
+
+  const handleSaveAssignmentEdit = async () => {
+    const { id: assignmentId, title, prompt_text, due_date } = editingAssignment;
+    try {
+      await updateAssignment(assignmentId, { title, prompt_text, due_date: due_date || null });
+      showMsg('Assignment updated', 'success');
+      setEditingAssignment(null);
+      loadTabData(1);
+    } catch (err) {
+      showMsg('Could not update the assignment', 'error');
+    }
+  };
+
+  const handleDeleteAssignment = async (assignment) => {
+    try {
+      await deleteAssignment(assignment.id);
+      setAssignments((prev) => prev.filter((a) => a.id !== assignment.id));
+      showMsg('Assignment deleted', 'success');
+    } catch (err) {
+      showMsg(err.response?.data?.detail || 'Could not delete the assignment', 'error');
     }
   };
 
@@ -454,7 +475,25 @@ export default function CourseDetailPage() {
               </Box>
           </Card>
 
-          <SectionTitle>Your attendance</SectionTitle>
+          <SectionTitle
+            action={(() => {
+              // Same rule as the lecturer's overview: lectures up to today, late counts as attended
+              const today = new Date().toLocaleDateString('en-CA');
+              const past = myLectures.filter((l) => l.date <= today);
+              if (past.length === 0) return null;
+              const attended = past.filter((l) => l.my_status === 'present' || l.my_status === 'late').length;
+              const rate = Math.round((attended * 100) / past.length);
+              const color = rate < 70 ? 'error.main' : rate < 85 ? 'warning.main' : 'success.main';
+              return (
+                <Typography variant="body2" color="text.secondary">
+                  {attended} of {past.length} lectures ·{' '}
+                  <Box component="span" sx={{ color, fontWeight: 600 }}>{rate}%</Box>
+                </Typography>
+              );
+            })()}
+          >
+            Your attendance
+          </SectionTitle>
           {myLectures.length === 0 ? (
             <EmptyState title="No lectures yet" description="Lectures will appear here once your lecturer creates them." />
           ) : (
@@ -515,6 +554,13 @@ export default function CourseDetailPage() {
                   }}
                   onInspect={handleInspectSubmissions}
                   onCompare={handleCompare}
+                  onEdit={(assignment) => setEditingAssignment({
+                    id: assignment.id,
+                    title: assignment.title,
+                    prompt_text: assignment.prompt_text,
+                    due_date: toDateTimeInput(assignment.due_date),
+                  })}
+                  onDelete={handleDeleteAssignment}
                 />
               ))}
             </Box>
@@ -531,57 +577,29 @@ export default function CourseDetailPage() {
           />
 
           {/* Lecturer: all submissions for one assignment */}
-          <Dialog open={openSubmissionsModal} onClose={() => setOpenSubmissionsModal(false)} maxWidth="md">
-            <DialogTitle>{selectedAssignment?.title}</DialogTitle>
-            <DialogContent>
-              {submissions.length === 0 ? (
-                <Typography color="text.secondary">No submissions yet.</Typography>
-              ) : (
-                submissions.map((s, idx) => (
-                  <Box key={s.id}>
-                    {idx > 0 && <Divider sx={{ my: 3 }} />}
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
-                      <Typography variant="subtitle1">{s.student_name}</Typography>
-                      <ScoreChip score={s.score} />
-                    </Box>
-                    <Box
-                      component="pre"
-                      sx={{
-                        m: 0,
-                        mb: 2,
-                        p: 2,
-                        bgcolor: 'background.default',
-                        border: '1px solid',
-                        borderColor: 'divider',
-                        borderRadius: 2,
-                        fontFamily: 'inherit',
-                        fontSize: '0.875rem',
-                        whiteSpace: 'pre-wrap', // keeps code indentation, wraps long text lines
-                        overflow: 'auto',
-                        maxHeight: 200,
-                      }}
-                    >
-                      {s.code_content}
-                    </Box>
-                    {s.review_status === 'ready'
-                      ? <FeedbackText text={s.llm_feedback} />
-                      : (
-                        <Typography variant="body2" color="text.secondary">
-                          {s.review_status === 'failed'
-                            ? `AI review not available: ${s.review_error} (use "Review again" in Submissions)`
-                            : 'AI review pending.'}
-                        </Typography>
-                      )}
-                  </Box>
-                ))
-              )}
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setOpenSubmissionsModal(false)}>Close</Button>
-            </DialogActions>
-          </Dialog>
+          <SubmissionsDialog
+            open={openSubmissionsModal}
+            assignment={selectedAssignment}
+            submissions={submissions}
+            onClose={() => setOpenSubmissionsModal(false)}
+            onGraded={(updated) => {
+              setSubmissions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+              showMsg(`Grade saved for ${updated.student_name}`, 'success');
+            }}
+          />
 
           <ComparisonDialog comparison={comparison} onClose={() => setComparison(null)} />
+
+          {editingAssignment && (
+            <CreateAssignmentDialog
+              open
+              editing
+              value={editingAssignment}
+              onChange={setEditingAssignment}
+              onClose={() => setEditingAssignment(null)}
+              onSubmit={handleSaveAssignmentEdit}
+            />
+          )}
 
           <CreateAssignmentDialog
             open={openAssignDialog}

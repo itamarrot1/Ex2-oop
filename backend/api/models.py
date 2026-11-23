@@ -136,6 +136,8 @@ class Submission(models.Model):
     score = models.FloatField(null=True, blank=True)
     review_status = models.CharField(max_length=10, choices=REVIEW_STATUS_CHOICES, default='pending')
     review_error = models.TextField(blank=True, default='')
+    # True once the lecturer changed the score/feedback; the AI won't overwrite it
+    edited_by_lecturer = models.BooleanField(default=False)
     submitted_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
-  getAssignments, createAssignment, createSubmission, compareSubmissions, getCourses,
+  getAssignments, createAssignment, updateAssignment, deleteAssignment, createSubmission, compareSubmissions,
+  getCourses,
 } from '../services/api';
 import { useNavigate } from 'react-router-dom';
 import { Box, Button, ToggleButtonGroup, ToggleButton } from '@mui/material';
@@ -9,7 +10,7 @@ import AddIcon from '@mui/icons-material/Add';
 import { PageHeader, EmptyState, Loading, Toast } from '../components/ui';
 import AssignmentCard from '../components/AssignmentCard';
 import {
-  SubmitSolutionDialog, ComparisonDialog, CreateAssignmentDialog,
+  SubmitSolutionDialog, ComparisonDialog, CreateAssignmentDialog, toDateTimeInput,
 } from '../components/AssignmentDialogs';
 
 export default function AssignmentsPage() {
@@ -37,6 +38,9 @@ export default function AssignmentsPage() {
   const [newAssignment, setNewAssignment] = useState({
     course: '', title: '', prompt_text: '', due_date: '',
   });
+
+  // Edit assignment modal (lecturer): { id, title, prompt_text, due_date } or null
+  const [editingAssignment, setEditingAssignment] = useState(null);
 
   const fetchData = async () => {
     try {
@@ -100,13 +104,35 @@ export default function AssignmentsPage() {
       return;
     }
     try {
-      await createAssignment(newAssignment);
+      await createAssignment({ ...newAssignment, due_date: newAssignment.due_date || null });
       showMsg('Assignment published', 'success');
       setOpenCreateDialog(false);
       setNewAssignment({ course: courses[0]?.id || '', title: '', prompt_text: '', due_date: '' });
       fetchData();
     } catch (err) {
       showMsg('Failed to create assignment', 'error');
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    const { id, title, prompt_text, due_date } = editingAssignment;
+    try {
+      await updateAssignment(id, { title, prompt_text, due_date: due_date || null });
+      showMsg('Assignment updated', 'success');
+      setEditingAssignment(null);
+      fetchData();
+    } catch (err) {
+      showMsg('Could not update the assignment', 'error');
+    }
+  };
+
+  const handleDeleteAssignment = async (assignment) => {
+    try {
+      await deleteAssignment(assignment.id);
+      setAssignments((prev) => prev.filter((a) => a.id !== assignment.id));
+      showMsg('Assignment deleted', 'success');
+    } catch (err) {
+      showMsg(err.response?.data?.detail || 'Could not delete the assignment', 'error');
     }
   };
 
@@ -154,8 +180,15 @@ export default function AssignmentsPage() {
                 setSelectedAssignment(assignment);
                 setOpenSubmitDialog(true);
               }}
-              onInspect={(assignment) => navigate(`/courses/${assignment.course}`)}
+              onInspect={(assignment) => navigate(`/courses/${assignment.course}?tab=assignments`)}
               onCompare={handleOpenCompare}
+              onEdit={(assignment) => setEditingAssignment({
+                id: assignment.id,
+                title: assignment.title,
+                prompt_text: assignment.prompt_text,
+                due_date: toDateTimeInput(assignment.due_date),
+              })}
+              onDelete={handleDeleteAssignment}
             />
           ))}
         </Box>
@@ -181,6 +214,17 @@ export default function AssignmentsPage() {
         onSubmit={handleCreateAssignment}
         courses={courses}
       />
+
+      {editingAssignment && (
+        <CreateAssignmentDialog
+          open
+          editing
+          value={editingAssignment}
+          onChange={setEditingAssignment}
+          onClose={() => setEditingAssignment(null)}
+          onSubmit={handleSaveEdit}
+        />
+      )}
 
       <Toast msg={msg} onClose={() => setMsg({ text: '', type: 'info' })} />
     </>

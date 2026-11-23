@@ -137,14 +137,26 @@ class AssignmentSerializer(serializers.ModelSerializer):
     submission_count = serializers.SerializerMethodField()
     course_code = serializers.CharField(source='course.code', read_only=True)
     course_name = serializers.CharField(source='course.name', read_only=True)
+    my_submission = serializers.SerializerMethodField()
 
     class Meta:
         model = Assignment
-        fields = ['id', 'course', 'course_code', 'course_name', 'title', 'prompt_text', 'due_date', 'created_at', 'submission_count']
+        fields = ['id', 'course', 'course_code', 'course_name', 'title', 'prompt_text', 'due_date', 'created_at',
+                  'submission_count', 'my_submission']
         read_only_fields = ['id', 'created_at']
 
     def get_submission_count(self, obj):
         return obj.submissions.count()
+
+    def get_my_submission(self, obj):
+        """For a student: a short summary of their own submission, or None if not submitted yet."""
+        request = self.context.get('request')
+        if not request or request.user.role != 'student':
+            return None
+        s = obj.submissions.filter(student=request.user).first()
+        if not s:
+            return None
+        return {'id': s.id, 'score': s.score, 'review_status': s.review_status, 'submitted_at': s.submitted_at}
 
 
 class SubmissionSerializer(serializers.ModelSerializer):
@@ -157,9 +169,10 @@ class SubmissionSerializer(serializers.ModelSerializer):
         model = Submission
         fields = ['id', 'assignment', 'assignment_title', 'course_code', 'course_name',
                   'student', 'student_name', 'code_content',
-                  'llm_feedback', 'score', 'review_status', 'review_error', 'submitted_at']
+                  'llm_feedback', 'score', 'review_status', 'review_error', 'edited_by_lecturer',
+                  'submitted_at']
         read_only_fields = ['id', 'student', 'submitted_at', 'llm_feedback', 'score',
-                            'review_status', 'review_error']
+                            'review_status', 'review_error', 'edited_by_lecturer']
 
     def get_student_name(self, obj):
         return f"{obj.student.first_name} {obj.student.last_name}".strip() or obj.student.username

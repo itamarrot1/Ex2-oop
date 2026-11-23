@@ -70,7 +70,7 @@ python backend/test_api.py
 
 ## Known issues
 
-- **Missing permission checks on edit/delete (IDOR).** Comments and assignments can be edited or deleted by any signed-in user who can see them, by calling the API directly. For example, a student can delete another student's comment with `DELETE /api/comments/<id>/`. The UI has no such buttons, but the server doesn't block the request.
-  **Fix:** check ownership in `perform_update` / `perform_destroy`, like `PollViewSet._require_owner` in [`backend/api/views.py`](backend/api/views.py).
+- **Missing permission checks on edit/delete (IDOR).** Comments can be edited or deleted by any signed-in user who can see them, by calling the API directly. For example, a student can delete another student's comment with `DELETE /api/comments/<id>/`. The UI has no such buttons, but the server doesn't block the request.
+  **Fix:** check ownership in `perform_update` / `perform_destroy`, like `PollViewSet._require_owner` in [`backend/api/views.py`](backend/api/views.py). (Polls, assignments and summaries are already protected.)
 
 Design documents are in [`docs/`](docs/).

@@ -7,14 +7,14 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Box, Card, CardActionArea, Typography, Button, TextField, Dialog, DialogTitle,
   DialogContent, DialogActions, Table, TableHead, TableRow, TableCell, TableBody,
-  Select, MenuItem, Link,
+  Select, MenuItem, Link, LinearProgress, ToggleButtonGroup, ToggleButton,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import {
   getLectures, createLecture, updateLecture, getLectureRoster,
-  startAttendanceSession, manualAttendance,
+  startAttendanceSession, manualAttendance, getAttendanceSummary,
 } from '../services/api';
 import { playSoundToken } from '../services/soundAuth';
 import { SectionTitle, EmptyState, Loading } from './ui';
@@ -286,11 +286,85 @@ function LectureDetail({ lecture, onBack, onEdit, onChanged, showMsg }) {
   );
 }
 
+// ───────────────────────── Semester overview (per student) ─────────────────────────
+
+const rateColor = (rate) => (rate === null ? 'text.secondary' : rate < 70 ? 'error.main' : rate < 85 ? 'warning.main' : 'success.main');
+
+function AttendanceOverview({ courseId }) {
+  const [data, setData] = useState(null);
+
+  useEffect(() => {
+    getAttendanceSummary(courseId).then((r) => setData(r.data)).catch(() => setData({ students: [], lecture_count: 0 }));
+  }, [courseId]);
+
+  if (!data) return <Loading />;
+
+  if (data.lecture_count === 0) {
+    return <EmptyState title="No lectures yet" description="The overview fills in once lectures have taken place." />;
+  }
+
+  return (
+    <>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        {data.lecture_count} lecture{data.lecture_count === 1 ? '' : 's'} so far
+        {data.average_rate !== null && <> · class average <strong>{data.average_rate}%</strong></>}
+        {' · '}Late counts as attended. Lowest attendance first.
+      </Typography>
+
+      {data.students.length === 0 ? (
+        <EmptyState title="No students in this course yet" />
+      ) : (
+        <Card>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableCell>Student</TableCell>
+                <TableCell>Attendance</TableCell>
+                <TableCell>Attended</TableCell>
+                <TableCell>Late</TableCell>
+                <TableCell>Missed lectures</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {data.students.map((s) => (
+                <TableRow key={s.student_id} hover>
+                  <TableCell sx={{ fontWeight: 500 }}>{s.student_name}</TableCell>
+                  <TableCell sx={{ minWidth: 140 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <LinearProgress
+                        variant="determinate"
+                        value={s.rate ?? 0}
+                        sx={{
+                          flexGrow: 1, height: 6, borderRadius: 3, bgcolor: 'background.default',
+                          '& .MuiLinearProgress-bar': { bgcolor: rateColor(s.rate) },
+                        }}
+                      />
+                      <Typography variant="body2" sx={{ color: rateColor(s.rate), fontWeight: 600, minWidth: 40 }}>
+                        {s.rate}%
+                      </Typography>
+                    </Box>
+                  </TableCell>
+                  <TableCell>{s.attended} / {data.lecture_count}</TableCell>
+                  <TableCell sx={{ color: 'text.secondary' }}>{s.late || '—'}</TableCell>
+                  <TableCell sx={{ color: 'text.secondary' }}>
+                    {s.missed.length ? s.missed.join(', ') : '—'}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
+      )}
+    </>
+  );
+}
+
 // ───────────────────────── Lecture list ─────────────────────────
 
 export default function LecturerAttendance({ course, showMsg }) {
   const [lectures, setLectures] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
+  const [view, setView] = useState('lectures'); // 'lectures' | 'students'
   const [dialog, setDialog] = useState({ open: false, mode: 'create', initial: { number: 1, date: '', topic: '' } });
 
   const loadLectures = useCallback(
@@ -356,8 +430,31 @@ export default function LecturerAttendance({ course, showMsg }) {
     );
   }
 
+  const viewToggle = (
+    <ToggleButtonGroup
+      value={view}
+      exclusive
+      size="small"
+      onChange={(e, v) => v && setView(v)}
+      sx={{ mb: 3 }}
+    >
+      <ToggleButton value="lectures" sx={{ px: 2, textTransform: 'none' }}>Lectures</ToggleButton>
+      <ToggleButton value="students" sx={{ px: 2, textTransform: 'none' }}>Students overview</ToggleButton>
+    </ToggleButtonGroup>
+  );
+
+  if (view === 'students') {
+    return (
+      <>
+        {viewToggle}
+        <AttendanceOverview courseId={course.id} />
+      </>
+    );
+  }
+
   return (
     <>
+      {viewToggle}
       <SectionTitle
         action={
           <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={openCreate}>

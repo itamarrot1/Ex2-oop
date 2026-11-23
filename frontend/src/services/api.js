@@ -94,6 +94,7 @@ export const getCourses = () => api.get('/courses/');
 export const getAvailableCourses = () => api.get('/courses/available/');
 export const createCourse = (data) => api.post('/courses/', data);
 export const getCourseStudents = (courseId) => api.get(`/courses/${courseId}/students/`);
+export const getAttendanceSummary = (courseId) => api.get(`/courses/${courseId}/attendance-summary/`);
 export const enrollStudent = (courseId, data) => api.post(`/courses/${courseId}/enroll/`, data);
 export const selfEnroll = (courseId) => api.post(`/courses/${courseId}/enroll/`);
 export const unenrollStudent = (courseId, data) => api.post(`/courses/${courseId}/unenroll/`, data);
@@ -139,6 +140,8 @@ export const downloadAttendanceCSV = async (courseId, courseCode) => {
 export const getAssignments = (courseId) =>
   api.get(`/assignments/${courseId ? `?course_id=${courseId}` : ''}`);
 export const createAssignment = (data) => api.post('/assignments/', data);
+export const updateAssignment = (id, data) => api.patch(`/assignments/${id}/`, data);
+export const deleteAssignment = (id) => api.delete(`/assignments/${id}/`);
 export const getAssignment = (id) => api.get(`/assignments/${id}/`);
 
 // Submissions
@@ -147,6 +150,8 @@ export const getSubmissions = (assignmentId) =>
 export const createSubmission = (data) => api.post('/submissions/', data);
 export const triggerSubmissionReview = (submissionId) =>
   api.post(`/submissions/${submissionId}/trigger_review/`);
+export const gradeSubmission = (submissionId, data) =>
+  api.post(`/submissions/${submissionId}/grade/`, data);
 export const compareSubmissions = (assignmentId) =>
   api.get(`/submissions/compare/${assignmentId}/`);
 

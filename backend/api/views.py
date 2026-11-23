@@ -12,6 +12,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import api_view, permission_classes, action
+from rest_framework.exceptions import PermissionDenied  # → 403 "You do not have permission"
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -121,12 +122,12 @@ class CourseViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         if self.request.user.role != 'lecturer':
-            raise permissions.PermissionDenied("Only lecturers can create courses.")
+            raise PermissionDenied("Only lecturers can create courses.")
         serializer.save(lecturer=self.request.user)
 
     def perform_update(self, serializer):
         if self.request.user.role != 'lecturer' or serializer.instance.lecturer != self.request.user:
-            raise permissions.PermissionDenied("You can only edit your own courses.")
+            raise PermissionDenied("You can only edit your own courses.")
         serializer.save()
 
     @action(detail=True, methods=['get'])
@@ -189,6 +190,51 @@ class CourseViewSet(viewsets.ModelViewSet):
             return Response({'message': 'Unenrolled successfully'})
         return Response({'error': 'Not authorized'}, status=403)
 
+    @action(detail=True, methods=['get'], url_path='attendance-summary')
+    def attendance_summary(self, request, pk=None):
+        """
+        Lecturer only: attendance of every enrolled student across the semester.
+        Counts lectures up to today (future lectures aren't counted as absences).
+        "Late" counts as attended, and is also reported separately.
+        """
+        course = self.get_object()
+        if request.user.role != 'lecturer' or course.lecturer != request.user:
+            return Response({'error': 'Not authorized'}, status=403)
+
+        lectures = list(course.lectures.filter(date__lte=timezone.localdate()).order_by('number'))
+        status_by = {
+            (student_id, lecture_id): att_status
+            for student_id, lecture_id, att_status in Attendance.objects.filter(lecture__in=lectures)
+            .values_list('student_id', 'lecture_id', 'status')
+        }
+
+        rows = []
+        for enrollment in StudentCourse.objects.filter(course=course).select_related('student'):
+            s = enrollment.student
+            attended, late, missed = 0, 0, []
+            for lecture in lectures:
+                st = status_by.get((s.id, lecture.id))
+                if st in ('present', 'late'):
+                    attended += 1
+                    late += st == 'late'
+                else:
+                    missed.append(lecture.number)
+            rows.append({
+                'student_id': s.id,
+                'student_name': f"{s.first_name} {s.last_name}".strip() or s.username,
+                'attended': attended,
+                'late': late,
+                'missed': missed,
+                'rate': round(attended * 100 / len(lectures)) if lectures else None,
+            })
+
+        rates = [r['rate'] for r in rows if r['rate'] is not None]
+        return Response({
+            'lecture_count': len(lectures),
+            'average_rate': round(sum(rates) / len(rates)) if rates else None,
+            'students': sorted(rows, key=lambda r: (r['rate'] if r['rate'] is not None else 101, r['student_name'])),
+        })
+
     @action(detail=False, methods=['get'])
     def available(self, request):
         """List all courses available for enrollment (for students)."""
@@ -227,14 +273,14 @@ class LectureViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         if self.request.user.role != 'lecturer':
-            raise permissions.PermissionDenied("Only lecturers can create lectures.")
+            raise PermissionDenied("Only lecturers can create lectures.")
         if serializer.validated_data['course'].lecturer != self.request.user:
-            raise permissions.PermissionDenied("Not your course.")
+            raise PermissionDenied("Not your course.")
         serializer.save()
 
     def perform_update(self, serializer):
         if self.request.user.role != 'lecturer' or serializer.instance.course.lecturer != self.request.user:
-            raise permissions.PermissionDenied("Not your course.")
+            raise PermissionDenied("Not your course.")
         lecture = serializer.save()
         # Keep the copied date on attendance records in sync with the lecture
         lecture.attendances.update(date=lecture.date)
@@ -558,18 +604,24 @@ class AssignmentViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         if self.request.user.role != 'lecturer':
-            raise permissions.PermissionDenied("Only lecturers can create assignments.")
+            raise PermissionDenied("Only lecturers can create assignments.")
         course = serializer.validated_data['course']
         if course.lecturer != self.request.user:
-            raise permissions.PermissionDenied("Not your course.")
+            raise PermissionDenied("Not your course.")
         serializer.save()
 
     def perform_update(self, serializer):
         if self.request.user.role != 'lecturer':
-            raise permissions.PermissionDenied("Only lecturers can update assignments.")
+            raise PermissionDenied("Only lecturers can update assignments.")
         if serializer.instance.course.lecturer != self.request.user:
-            raise permissions.PermissionDenied("Not your course.")
+            raise PermissionDenied("Not your course.")
         serializer.save()
+
+    def perform_destroy(self, instance):
+        # Without this check any enrolled student could delete an assignment through the API
+        if self.request.user.role != 'lecturer' or instance.course.lecturer != self.request.user:
+            raise PermissionDenied("Only the course lecturer can delete this assignment.")
+        instance.delete()  # its submissions are deleted with it (CASCADE)
 
 
 # ──────────────────────────── Submission Views ────────────────────────────
@@ -619,14 +671,14 @@ class SubmissionViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         if request.user.role != 'student':
-            raise permissions.PermissionDenied("Only students can submit.")
+            raise PermissionDenied("Only students can submit.")
 
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         assignment = serializer.validated_data['assignment']
         if not StudentCourse.objects.filter(student=request.user, course=assignment.course).exists():
-            raise permissions.PermissionDenied("Not enrolled in this course.")
+            raise PermissionDenied("Not enrolled in this course.")
 
         code = serializer.validated_data.get('code_content', '')
 
@@ -640,6 +692,7 @@ class SubmissionViewSet(viewsets.ModelViewSet):
                 'llm_feedback': '',
                 'review_status': 'pending',
                 'review_error': '',
+                'edited_by_lecturer': False,  # a new answer needs a new grade
             }
         )
         _review_submission(submission)
@@ -658,8 +711,40 @@ class SubmissionViewSet(viewsets.ModelViewSet):
             return Response({'error': 'Unauthorized'}, status=403)
         if request.user.role == 'lecturer' and submission.assignment.course.lecturer != request.user:
             return Response({'error': 'Unauthorized'}, status=403)
+        if request.user.role == 'student' and submission.edited_by_lecturer:
+            return Response({'error': 'Your lecturer has graded this submission.'}, status=400)
 
         _review_submission(submission)
+        submission.edited_by_lecturer = False  # a fresh AI review replaces the lecturer's edit
+        submission.save(update_fields=['edited_by_lecturer'])
+        return Response(SubmissionSerializer(submission).data)
+
+    @action(detail=True, methods=['post'])
+    def grade(self, request, pk=None):
+        """
+        Lecturer sets the final score and/or edits the feedback: {"score": 0-100, "llm_feedback": "..."}.
+        """
+        submission = self.get_object()
+        if request.user.role != 'lecturer' or submission.assignment.course.lecturer != request.user:
+            return Response({'error': 'Only the course lecturer can grade this submission'}, status=403)
+
+        if 'score' in request.data:
+            try:
+                score = float(request.data['score'])
+            except (TypeError, ValueError):
+                return Response({'error': 'Score must be a number'}, status=400)
+            if not 0 <= score <= 100:
+                return Response({'error': 'Score must be between 0 and 100'}, status=400)
+            submission.score = round(score, 1)
+        if 'llm_feedback' in request.data:
+            submission.llm_feedback = str(request.data['llm_feedback'])
+        if submission.score is None:
+            return Response({'error': 'Set a score'}, status=400)
+
+        submission.review_status = 'ready'
+        submission.review_error = ''
+        submission.edited_by_lecturer = True
+        submission.save()
         return Response(SubmissionSerializer(submission).data)
 
 
@@ -731,15 +816,15 @@ class PollViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         if self.request.user.role != 'lecturer':
-            raise permissions.PermissionDenied("Only lecturers can create polls.")
+            raise PermissionDenied("Only lecturers can create polls.")
         course = serializer.validated_data['course']
         if course.lecturer != self.request.user:
-            raise permissions.PermissionDenied("Not your course.")
+            raise PermissionDenied("Not your course.")
         serializer.save()
 
     def _require_owner(self, poll):
         if self.request.user.role != 'lecturer' or poll.course.lecturer != self.request.user:
-            raise permissions.PermissionDenied("Only the course lecturer can change this poll.")
+            raise PermissionDenied("Only the course lecturer can change this poll.")
 
     def perform_update(self, serializer):
         # Used to close/reopen a poll: PATCH {"is_active": false}
@@ -810,7 +895,7 @@ class LectureSummaryViewSet(viewsets.ModelViewSet):
 
     def perform_destroy(self, instance):
         if self.request.user.role != 'lecturer' or instance.course.lecturer != self.request.user:
-            raise permissions.PermissionDenied("Only the course lecturer can delete a summary.")
+            raise PermissionDenied("Only the course lecturer can delete a summary.")
         instance.delete()
 
 
