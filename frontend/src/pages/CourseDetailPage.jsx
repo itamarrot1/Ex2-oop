@@ -23,7 +23,14 @@ import AddIcon from '@mui/icons-material/Add';
 import MicIcon from '@mui/icons-material/Mic';
 import StopIcon from '@mui/icons-material/Stop';
 import DownloadIcon from '@mui/icons-material/Download';
-import { PageHeader, SectionTitle, EmptyState, Loading, Toast } from '../components/ui';
+import { PageHeader, SectionTitle, EmptyState, Loading, Toast, courseColor } from '../components/ui';
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import HowToVoteOutlinedIcon from '@mui/icons-material/HowToVoteOutlined';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
+import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import { AttendanceStatusChip } from '../components/StatusChips';
 import LecturerAttendance, { formatLectureDate } from '../components/LecturerAttendance';
 import AssignmentCard from '../components/AssignmentCard';
@@ -387,6 +394,8 @@ export default function CourseDetailPage() {
         backTo="/courses"
         backLabel="Courses"
         title={course.name}
+        icon={MenuBookOutlinedIcon}
+        iconColor={courseColor(course.code)}
         subtitle={`${course.code} · ${isLecturer ? `${studentCount} students` : course.lecturer_name}`}
         action={isLecturer && (
           <Button
@@ -407,12 +416,12 @@ export default function CourseDetailPage() {
         allowScrollButtonsMobile
         sx={{ mb: 3, borderBottom: '1px solid', borderColor: 'divider' }}
       >
-        <Tab label="Attendance" />
-        <Tab label="Assignments" />
-        <Tab label="Polls" />
-        <Tab label="Summaries" />
-        <Tab label="Discussion" />
-        {isLecturer && <Tab label="Students" />}
+        <Tab icon={<EventAvailableOutlinedIcon fontSize="small" />} iconPosition="start" label="Attendance" />
+        <Tab icon={<AssignmentOutlinedIcon fontSize="small" />} iconPosition="start" label="Assignments" />
+        <Tab icon={<HowToVoteOutlinedIcon fontSize="small" />} iconPosition="start" label="Polls" />
+        <Tab icon={<AutoAwesomeOutlinedIcon fontSize="small" />} iconPosition="start" label="Summaries" />
+        <Tab icon={<ForumOutlinedIcon fontSize="small" />} iconPosition="start" label="Discussion" />
+        {isLecturer && <Tab icon={<GroupsOutlinedIcon fontSize="small" />} iconPosition="start" label="Students" />}
       </Tabs>
 
       {/* ───────────── Attendance ───────────── */}

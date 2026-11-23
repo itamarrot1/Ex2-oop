@@ -7,15 +7,23 @@ import {
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import LogoutIcon from '@mui/icons-material/Logout';
+import SpaceDashboardOutlinedIcon from '@mui/icons-material/SpaceDashboardOutlined';
+import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import TaskAltIcon from '@mui/icons-material/TaskAlt';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import HowToVoteOutlinedIcon from '@mui/icons-material/HowToVoteOutlined';
+import AutoStoriesIcon from '@mui/icons-material/AutoStories';
 import ColorModeToggle from './ColorModeToggle';
+import { IconBadge } from './ui';
 
-const NAV_ITEMS = [
-  { label: 'Dashboard', path: '/dashboard' },
-  { label: 'Courses', path: '/courses' },
-  { label: 'Assignments', path: '/assignments' },
-  { label: 'Submissions', path: '/submissions' },
-  { label: 'Attendance', path: '/attendance' },
-  { label: 'Polls', path: '/polls' },
+export const NAV_ITEMS = [
+  { label: 'Dashboard', path: '/dashboard', icon: SpaceDashboardOutlinedIcon },
+  { label: 'Courses', path: '/courses', icon: SchoolOutlinedIcon },
+  { label: 'Assignments', path: '/assignments', icon: AssignmentOutlinedIcon },
+  { label: 'Submissions', path: '/submissions', icon: TaskAltIcon },
+  { label: 'Attendance', path: '/attendance', icon: EventAvailableOutlinedIcon },
+  { label: 'Polls', path: '/polls', icon: HowToVoteOutlinedIcon },
 ];
 
 export default function Navbar() {
@@ -61,13 +69,15 @@ export default function Navbar() {
           <MenuIcon />
         </IconButton>
 
-        <Typography
-          variant="subtitle1"
+        <Box
           onClick={() => navigate('/dashboard')}
-          sx={{ fontWeight: 700, cursor: 'pointer', mr: 2, whiteSpace: 'nowrap' }}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1.25, cursor: 'pointer', mr: 2 }}
         >
-          Smart Classroom
-        </Typography>
+          <IconBadge icon={AutoStoriesIcon} size={32} />
+          <Typography variant="subtitle1" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+            Smart Classroom
+          </Typography>
+        </Box>
 
         {/* Desktop navigation */}
         <Box sx={{ display: { xs: 'none', md: 'flex' }, gap: 0.5, flexGrow: 1 }}>
@@ -78,6 +88,7 @@ export default function Navbar() {
                 key={item.path}
                 onClick={() => navigate(item.path)}
                 color={active ? 'primary' : 'inherit'}
+                startIcon={<item.icon sx={{ fontSize: '18px !important' }} />}
                 sx={{
                   fontWeight: active ? 600 : 500,
                   color: active ? 'primary.main' : 'text.secondary',
@@ -126,6 +137,7 @@ export default function Navbar() {
           <List>
             {NAV_ITEMS.map((item) => (
               <ListItemButton key={item.path} selected={isActive(item.path)} onClick={() => go(item.path)}>
+                <ListItemIcon sx={{ minWidth: 36 }}><item.icon fontSize="small" /></ListItemIcon>
                 <ListItemText primary={item.label} />
               </ListItemButton>
             ))}

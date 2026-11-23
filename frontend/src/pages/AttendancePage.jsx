@@ -3,7 +3,12 @@ import { useAuth } from '../context/AuthContext';
 import { getAttendance, downloadAttendanceCSV, getCourses } from '../services/api';
 import { Button, Menu, MenuItem } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
-import { PageHeader, Loading, StatGrid } from '../components/ui';
+import { PageHeader, Loading, StatGrid, ACCENTS } from '../components/ui';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
+import ScheduleIcon from '@mui/icons-material/Schedule';
+import GraphicEqIcon from '@mui/icons-material/GraphicEq';
+import InsightsIcon from '@mui/icons-material/Insights';
 import AttendanceTable from '../components/AttendanceTable';
 
 export default function AttendancePage() {
@@ -43,6 +48,8 @@ export default function AttendancePage() {
     <>
       <PageHeader
         title="Attendance"
+        icon={EventAvailableOutlinedIcon}
+        iconColor={ACCENTS.teal}
         subtitle={isLecturer ? 'Check-ins across all your courses.' : 'Your attendance history.'}
         action={isLecturer && courses.length > 0 && (
           <>
@@ -69,11 +76,11 @@ export default function AttendancePage() {
       <StatGrid
         items={[
           isLecturer
-            ? { label: 'Check-ins', value: total }
-            : { label: 'Attendance rate', value: `${attendanceRate}%` },
-          { label: 'Present', value: presentCount },
-          { label: 'Late', value: lateCount },
-          { label: 'Signed by sound', value: soundSignedCount },
+            ? { label: 'Check-ins', value: total, icon: InsightsIcon, color: ACCENTS.indigo }
+            : { label: 'Attendance rate', value: `${attendanceRate}%`, icon: InsightsIcon, color: ACCENTS.indigo },
+          { label: 'Present', value: presentCount, icon: CheckCircleOutlineIcon, color: ACCENTS.green },
+          { label: 'Late', value: lateCount, icon: ScheduleIcon, color: ACCENTS.amber },
+          { label: 'Signed by sound', value: soundSignedCount, icon: GraphicEqIcon, color: ACCENTS.violet },
         ]}
       />
 

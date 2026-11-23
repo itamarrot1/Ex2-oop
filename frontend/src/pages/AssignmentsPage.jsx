@@ -7,7 +7,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { Box, Button, ToggleButtonGroup, ToggleButton } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import { PageHeader, EmptyState, Loading, Toast } from '../components/ui';
+import { PageHeader, EmptyState, Loading, Toast, ACCENTS } from '../components/ui';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import AssignmentCard from '../components/AssignmentCard';
 import {
   SubmitSolutionDialog, ComparisonDialog, CreateAssignmentDialog, toDateTimeInput,
@@ -147,6 +148,8 @@ export default function AssignmentsPage() {
     <>
       <PageHeader
         title="Assignments"
+        icon={AssignmentOutlinedIcon}
+        iconColor={ACCENTS.amber}
         subtitle={isLecturer ? 'Assignments across all your courses.' : 'Homework from all your courses.'}
         action={isLecturer && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpenCreateDialog(true)}>
@@ -167,7 +170,7 @@ export default function AssignmentsPage() {
       </ToggleButtonGroup>
 
       {filteredAssignments.length === 0 ? (
-        <EmptyState title="No assignments" description="New assignments will show up here." />
+        <EmptyState icon={AssignmentOutlinedIcon} title="No assignments" description="New assignments will show up here." />
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           {filteredAssignments.map((a) => (

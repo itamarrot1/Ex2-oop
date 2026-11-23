@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import {
-  Card, Box, Typography, Button, Chip, Dialog, DialogTitle, DialogContent, DialogActions,
+  Card, Box, Typography, Button, IconButton, Menu, MenuItem, ListItemIcon,
+  Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import EventIcon from '@mui/icons-material/Event';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import { ScoreChip } from './StatusChips';
+import BarChartIcon from '@mui/icons-material/BarChart';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 
 /** "Sun, 30 Nov 2026, 23:59" */
 export function formatDueDate(dueDate) {
@@ -27,95 +28,117 @@ export function dueInfo(dueDate) {
 }
 
 /**
- * One assignment: meta line, title, short description, due date, actions.
- * Students see "Submit", or a "Submitted" status (with their score) once they've handed it in.
- * Lecturers get "View submissions"; both can compare with the class.
+ * One assignment card. Layout, top to bottom:
+ *   quiet meta line (course · due date · submissions)          [⋮ more]
+ *   title
+ *   short description (2 lines)
+ *   status (student: submitted + score)
+ *   one primary action
+ *
+ * Primary action: lecturer → "View submissions"; student → "Submit" (or nothing
+ * once submitted). Everything secondary (edit, delete, compare, resubmit) lives
+ * in the ⋮ menu or as a quiet text link.
  */
 export default function AssignmentCard({
   assignment: a, isLecturer, showCourse, onSubmit, onInspect, onCompare, onEdit, onDelete,
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState(null);
   const due = dueInfo(a.due_date);
   const mine = a.my_submission;
-  const submissions = `${a.submission_count} submission${a.submission_count === 1 ? '' : 's'}`;
+  const submittedOn = mine
+    ? new Date(mine.submitted_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    : null;
+
+  const runFromMenu = (fn) => () => {
+    setMenuAnchor(null);
+    fn();
+  };
+
+  // Menu items differ by role; students only get "Resubmit" once they've submitted
+  const menuItems = isLecturer
+    ? [
+        onEdit && { label: 'Edit', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onEdit(a) },
+        { label: 'Class stats', icon: <BarChartIcon fontSize="small" />, onClick: () => onCompare(a.id) },
+        onDelete && { label: 'Delete', icon: <DeleteOutlineIcon fontSize="small" />, onClick: () => setConfirmDelete(true), danger: true },
+      ].filter(Boolean)
+    : mine
+      ? [{ label: 'Resubmit', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => onSubmit(a) }]
+      : [];
 
   return (
-    <Card sx={{ p: 2.5 }}>
-      <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', mb: 0.5 }}>
-        {showCourse && (
-          <Typography variant="caption" color="primary" sx={{ fontWeight: 600 }}>
-            {a.course_code}
-          </Typography>
-        )}
-        {isLecturer && (
-          <Typography variant="caption" color="text.secondary">{submissions}</Typography>
+    <Card sx={{ p: { xs: 2.5, sm: 3 } }}>
+      {/* Meta line + more menu */}
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+        <Typography variant="caption" color="text.secondary" sx={{ flexGrow: 1, pt: 0.25 }}>
+          {showCourse && (
+            <Box component="span" sx={{ color: 'primary.main', fontWeight: 600 }}>{a.course_code} · </Box>
+          )}
+          <Box component="span" sx={{ color: due.color }}>{due.text}</Box>
+          {isLecturer && ` · ${a.submission_count} submitted`}
+        </Typography>
+        {menuItems.length > 0 && (
+          <IconButton size="small" onClick={(e) => setMenuAnchor(e.currentTarget)} aria-label="More actions" sx={{ mt: -0.75, mr: -0.75 }}>
+            <MoreVertIcon fontSize="small" />
+          </IconButton>
         )}
       </Box>
 
-      <Typography variant="subtitle1">{a.title}</Typography>
-
+      {/* Main content */}
+      <Typography variant="subtitle1" sx={{ mt: 0.5 }}>{a.title}</Typography>
       {a.prompt_text && (
         <Typography
           variant="body2"
           color="text.secondary"
-          sx={{
-            mt: 0.5,
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-          }}
+          sx={{ mt: 0.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
         >
           {a.prompt_text}
         </Typography>
       )}
 
-      {/* Due date */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 1.5, color: due.color }}>
-        <EventIcon sx={{ fontSize: 16 }} />
-        <Typography variant="body2" sx={{ color: 'inherit', fontWeight: 500 }}>{due.text}</Typography>
-      </Box>
-
-      <Box sx={{ display: 'flex', gap: 1, mt: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+      {/* Action area */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 2.5, flexWrap: 'wrap' }}>
         {isLecturer && (
-          <Button variant="outlined" size="small" onClick={() => onInspect(a)}>
-            View submissions
-          </Button>
-        )}
-        {isLecturer && onEdit && (
-          <Button size="small" startIcon={<EditOutlinedIcon />} onClick={() => onEdit(a)}>
-            Edit
-          </Button>
-        )}
-        {isLecturer && onDelete && (
-          <Button size="small" color="error" startIcon={<DeleteOutlineIcon />} onClick={() => setConfirmDelete(true)}>
-            Delete
-          </Button>
+          <Button variant="outlined" size="small" onClick={() => onInspect(a)}>View submissions</Button>
         )}
 
         {!isLecturer && !mine && (
-          <Button variant="contained" size="small" onClick={() => onSubmit(a)}>
-            Submit
-          </Button>
+          <Button variant="contained" size="small" onClick={() => onSubmit(a)}>Submit</Button>
         )}
 
         {!isLecturer && mine && (
           <>
-            <Chip
-              icon={<CheckCircleIcon />}
-              label={`Submitted ${new Date(mine.submitted_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`}
-              color="success"
-              variant="outlined"
-            />
-            {mine.review_status === 'ready' && <ScoreChip score={mine.score} />}
-            <Button size="small" onClick={() => onSubmit(a)}>Resubmit</Button>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'success.main' }}>
+              <CheckCircleIcon sx={{ fontSize: 18 }} />
+              <Typography variant="body2" sx={{ color: 'inherit', fontWeight: 500 }}>
+                Submitted {submittedOn}
+                {mine.review_status === 'ready' && mine.score !== null && (
+                  <Box component="span" sx={{ color: 'text.primary' }}> · {mine.score}/100</Box>
+                )}
+              </Typography>
+            </Box>
+            {/* Comparing only makes sense after submitting */}
+            <Button size="small" color="inherit" onClick={() => onCompare(a.id)} sx={{ color: 'text.secondary' }}>
+              Compare with class
+            </Button>
           </>
         )}
-
-        <Button size="small" color="inherit" onClick={() => onCompare(a.id)} sx={{ color: 'text.secondary' }}>
-          Compare with class
-        </Button>
       </Box>
+
+      <Menu
+        anchorEl={menuAnchor}
+        open={Boolean(menuAnchor)}
+        onClose={() => setMenuAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        {menuItems.map((item) => (
+          <MenuItem key={item.label} onClick={runFromMenu(item.onClick)} sx={item.danger ? { color: 'error.main' } : undefined}>
+            <ListItemIcon sx={item.danger ? { color: 'error.main' } : undefined}>{item.icon}</ListItemIcon>
+            {item.label}
+          </MenuItem>
+        ))}
+      </Menu>
 
       <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} maxWidth="xs">
         <DialogTitle>Delete this assignment?</DialogTitle>

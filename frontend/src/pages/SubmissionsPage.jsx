@@ -7,7 +7,8 @@ import {
   FormControl, InputLabel, Select, MenuItem, LinearProgress, Alert,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import { PageHeader, EmptyState, Loading, Toast } from '../components/ui';
+import { PageHeader, EmptyState, Loading, Toast, ACCENTS } from '../components/ui';
+import TaskAltIcon from '@mui/icons-material/TaskAlt';
 import { ScoreChip } from '../components/StatusChips';
 import FeedbackText from '../components/FeedbackText';
 
@@ -68,6 +69,8 @@ export default function SubmissionsPage() {
     <>
       <PageHeader
         title="Submissions"
+        icon={TaskAltIcon}
+        iconColor={ACCENTS.violet}
         subtitle={isLecturer ? 'Everything your students have submitted.' : 'Your submitted work, scores and feedback.'}
         action={courses.length > 1 && (
           <FormControl sx={{ minWidth: 220 }}>
@@ -84,6 +87,7 @@ export default function SubmissionsPage() {
 
       {submissions.length === 0 ? (
         <EmptyState
+          icon={TaskAltIcon}
           title="No submissions yet"
           action={!isLecturer && (
             <Button variant="contained" onClick={() => navigate('/assignments')}>Go to assignments</Button>

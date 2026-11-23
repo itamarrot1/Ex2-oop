@@ -5,7 +5,8 @@ import {
 } from '../services/api';
 import { Grid, Button } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import { PageHeader, EmptyState, Loading, Toast } from '../components/ui';
+import { PageHeader, EmptyState, Loading, Toast, ACCENTS } from '../components/ui';
+import HowToVoteOutlinedIcon from '@mui/icons-material/HowToVoteOutlined';
 import usePolling from '../hooks/usePolling';
 import PollCard, { CreatePollDialog } from '../components/PollCard';
 
@@ -108,6 +109,8 @@ export default function PollsPage() {
     <>
       <PageHeader
         title="Polls"
+        icon={HowToVoteOutlinedIcon}
+        iconColor={ACCENTS.pink}
         subtitle={isLecturer ? 'Quick questions to check understanding in class.' : 'Vote in your class polls.'}
         action={isLecturer && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpenCreateDialog(true)}>
@@ -117,7 +120,7 @@ export default function PollsPage() {
       />
 
       {polls.length === 0 ? (
-        <EmptyState title="No polls yet" description="Polls from your courses will appear here." />
+        <EmptyState icon={HowToVoteOutlinedIcon} title="No polls yet" description="Polls from your courses will appear here." />
       ) : (
         <Grid container spacing={2}>
           {polls.map((poll) => (

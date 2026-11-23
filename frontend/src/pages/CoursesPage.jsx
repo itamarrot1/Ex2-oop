@@ -6,7 +6,8 @@ import {
   Grid, Box, Button, TextField, Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import { PageHeader, SectionTitle, EmptyState, Loading, Toast } from '../components/ui';
+import { PageHeader, SectionTitle, EmptyState, Loading, Toast, ACCENTS } from '../components/ui';
+import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
 import CourseCard from '../components/CourseCard';
 
 export default function CoursesPage() {
@@ -79,6 +80,8 @@ export default function CoursesPage() {
     <>
       <PageHeader
         title="Courses"
+        icon={SchoolOutlinedIcon}
+        iconColor={ACCENTS.indigo}
         subtitle={isLecturer ? 'Courses you teach.' : 'Your courses and courses you can join.'}
         action={isLecturer && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpenDialog(true)}>
