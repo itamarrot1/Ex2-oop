@@ -9,7 +9,6 @@ import {
   getSubmissions, createSubmission, compareSubmissions,
   getPolls, createPoll, respondToPoll, setPollOpen, deletePoll,
   getComments, createComment,
-  getSummaries, generateSummary,
 } from '../services/api';
 import { startListeningForSound } from '../services/soundAuth';
 import usePolling from '../hooks/usePolling';
@@ -17,7 +16,10 @@ import {
   Typography, Box, Tabs, Tab, Grid, Card, Button, TextField, LinearProgress,
   Table, TableHead, TableRow, TableCell, TableBody, Dialog, DialogTitle, DialogContent,
   DialogActions, Switch, FormControlLabel, Divider, Link,
+  Accordion, AccordionSummary, AccordionDetails,
 } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import LectureSummaryPanel from '../components/LectureSummaryPanel';
 import AddIcon from '@mui/icons-material/Add';
 import MicIcon from '@mui/icons-material/Mic';
 import StopIcon from '@mui/icons-material/Stop';
@@ -78,11 +80,8 @@ export default function CourseDetailPage() {
   const [newPoll, setNewPoll] = useState({ question: '', options: ['', ''] });
   const [openPollDialog, setOpenPollDialog] = useState(false);
 
-  // Summaries state
-  const [summaries, setSummaries] = useState([]);
-  const [newSummary, setNewSummary] = useState({ topic: '', notes: '' });
-  const [openSummaryDialog, setOpenSummaryDialog] = useState(false);
-  const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
+  // Summaries tab: the course's lectures, each with its summaries
+  const [summaryLectures, setSummaryLectures] = useState([]);
 
   // Comments state
   const [comments, setComments] = useState([]);
@@ -122,8 +121,8 @@ export default function CourseDetailPage() {
       case 2: // Polls
         getPolls(courseId).then((r) => setPolls(r.data));
         break;
-      case 3: // Lecture Summaries
-        getSummaries(courseId).then((r) => setSummaries(r.data));
+      case 3: // Lecture summaries (one section per lecture)
+        getLectures(courseId).then((r) => setSummaryLectures(r.data));
         break;
       case 4: // Discussion
         getComments(courseId).then((r) => setComments(r.data));
@@ -320,27 +319,6 @@ export default function CourseDetailPage() {
       showMsg('Poll deleted', 'success');
     } catch (err) {
       showMsg(err.response?.data?.detail || 'Could not delete poll', 'error');
-    }
-  };
-
-  // ── Summary Handlers ──
-  const handleGenerateSummary = async () => {
-    if (!newSummary.notes.trim()) return;
-    setIsGeneratingSummary(true);
-    try {
-      await generateSummary({
-        course_id: parseInt(id),
-        topic: newSummary.topic || 'Classroom Lecture',
-        notes: newSummary.notes,
-      });
-      showMsg('Summary created', 'success');
-      setOpenSummaryDialog(false);
-      setNewSummary({ topic: '', notes: '' });
-      loadTabData(3);
-    } catch (err) {
-      showMsg('Summary generation failed', 'error');
-    } finally {
-      setIsGeneratingSummary(false);
     }
   };
 
@@ -646,67 +624,59 @@ export default function CourseDetailPage() {
       {/* ───────────── Lecture summaries ───────────── */}
       {tab === 3 && (
         <>
-          <SectionTitle
-            action={isLecturer && (
-              <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setOpenSummaryDialog(true)}>
-                New summary
-              </Button>
-            )}
-          >
-            Lecture summaries
-          </SectionTitle>
+          <SectionTitle>Lecture summaries</SectionTitle>
 
-          {summaries.length === 0 ? (
+          {summaryLectures.length === 0 ? (
             <EmptyState
-              title="No summaries yet"
-              description={isLecturer ? 'Paste lecture notes or a transcript to create one.' : undefined}
+              title="No lectures yet"
+              description={isLecturer
+                ? 'Create a lecture in the Attendance tab, then upload its recording here.'
+                : 'Summaries will appear here, one per lecture.'}
             />
           ) : (
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {summaries.map((s) => (
-                <Card key={s.id} sx={{ p: 3 }}>
-                  <Typography variant="caption" color="text.secondary">
-                    {new Date(s.date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
-                  </Typography>
-                  <Box sx={{ mt: 1 }}>
-                    <FeedbackText text={s.ai_summary} />
-                  </Box>
-                </Card>
-              ))}
+            <Box>
+              {summaryLectures.map((l, idx) => {
+                const latest = l.summaries?.[0];
+                const state = !latest ? { text: 'No summary', color: 'text.secondary' }
+                  : latest.status === 'ready' ? { text: 'Summary ready', color: 'success.main' }
+                  : latest.status === 'processing' ? { text: 'Processing…', color: 'warning.main' }
+                  : { text: 'Failed', color: 'error.main' };
+                return (
+                  <Accordion
+                    key={l.id}
+                    disableGutters
+                    elevation={0}
+                    defaultExpanded={idx === 0 && Boolean(latest)}
+                    sx={{
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      '&:not(:last-of-type)': { borderBottom: 0 },
+                      '&:first-of-type': { borderTopLeftRadius: 12, borderTopRightRadius: 12 },
+                      '&:last-of-type': { borderBottomLeftRadius: 12, borderBottomRightRadius: 12 },
+                      '&:before': { display: 'none' },
+                    }}
+                  >
+                    <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 2.5 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, width: '100%', pr: 1 }}>
+                        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                          <Typography variant="subtitle2" noWrap>
+                            Lecture {l.number}{l.topic && ` · ${l.topic}`}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">{formatLectureDate(l.date)}</Typography>
+                        </Box>
+                        <Typography variant="caption" sx={{ color: state.color, fontWeight: 500, flexShrink: 0 }}>
+                          {state.text}
+                        </Typography>
+                      </Box>
+                    </AccordionSummary>
+                    <AccordionDetails sx={{ px: 2.5, pb: 2.5, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+                      <LectureSummaryPanel lecture={l} isLecturer={isLecturer} onChanged={() => loadTabData(3)} />
+                    </AccordionDetails>
+                  </Accordion>
+                );
+              })}
             </Box>
           )}
-
-          <Dialog open={openSummaryDialog} onClose={() => setOpenSummaryDialog(false)} maxWidth="md">
-            <DialogTitle>New lecture summary</DialogTitle>
-            <DialogContent>
-              <TextField
-                fullWidth
-                label="Topic"
-                margin="normal"
-                value={newSummary.topic}
-                onChange={(e) => setNewSummary({ ...newSummary, topic: e.target.value })}
-              />
-              <TextField
-                fullWidth
-                multiline
-                minRows={8}
-                label="Lecture notes or transcript"
-                margin="normal"
-                value={newSummary.notes}
-                onChange={(e) => setNewSummary({ ...newSummary, notes: e.target.value })}
-              />
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setOpenSummaryDialog(false)} color="inherit">Cancel</Button>
-              <Button
-                variant="contained"
-                disabled={isGeneratingSummary || !newSummary.notes.trim()}
-                onClick={handleGenerateSummary}
-              >
-                {isGeneratingSummary ? 'Creating…' : 'Create summary'}
-              </Button>
-            </DialogActions>
-          </Dialog>
         </>
       )}
 

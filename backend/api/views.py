@@ -1,17 +1,24 @@
 import csv
+import logging
+import os
 import secrets
+import tempfile
+import threading
 from datetime import date, timedelta
+from django.db import close_old_connections
 from django.http import HttpResponse
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import api_view, permission_classes, action
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .llm_service import evaluate_code_submission, summarize_lecture_content
+from .llm_service import evaluate_code_submission
+from .gemini_service import GeminiError, is_supported_audio, summarize_lecture_audio, AUDIO_MIME_TYPES
 from .models import (
     Course, StudentCourse, Attendance, Assignment,
     Submission, Poll, PollResponse, LectureSummary,
@@ -26,6 +33,34 @@ from .serializers import (
 )
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
+
+MAX_RECORDING_BYTES = 500 * 1024 * 1024  # 500 MB
+
+
+def _process_summary(summary_id, path, display_name, topic):
+    """
+    Runs in a background thread: send the recording to Gemini and store the result.
+    A lecture recording can take minutes, so the upload request returns immediately
+    and the page polls the lecture until the summary is ready or failed.
+    """
+    try:
+        text = summarize_lecture_audio(path, display_name, topic)
+        LectureSummary.objects.filter(id=summary_id).update(
+            status='ready', ai_summary=text, error='', updated_at=timezone.now())
+    except GeminiError as e:
+        LectureSummary.objects.filter(id=summary_id).update(
+            status='failed', error=str(e), updated_at=timezone.now())
+    except Exception:  # keep the thread from dying silently
+        logger.exception('Summary %s failed', summary_id)
+        LectureSummary.objects.filter(id=summary_id).update(
+            status='failed', error='Unexpected error while creating the summary.', updated_at=timezone.now())
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        close_old_connections()
 
 
 # ──────────────────────────── Custom Permissions ────────────────────────────
@@ -238,6 +273,46 @@ class LectureViewSet(viewsets.ModelViewSet):
             'students': students,
             'active_session': AttendanceSessionSerializer(session).data if session else None,
         })
+
+    @action(detail=True, methods=['post'], parser_classes=[MultiPartParser], url_path='summary')
+    def upload_recording(self, request, pk=None):
+        """
+        Lecturer uploads the lecture's audio recording (form field "recording").
+        Creates a new summary in "processing" state and summarizes it in the background.
+        """
+        lecture = self.get_object()
+        if request.user.role != 'lecturer' or lecture.course.lecturer != request.user:
+            return Response({'error': 'Only the course lecturer can add a summary'}, status=403)
+
+        upload = request.FILES.get('recording')
+        if not upload:
+            return Response({'error': 'Choose a recording file to upload'}, status=400)
+        if not is_supported_audio(upload.name):
+            allowed = ', '.join(sorted(AUDIO_MIME_TYPES))
+            return Response({'error': f'Unsupported file type. Upload an audio file ({allowed}).'}, status=400)
+        if upload.size > MAX_RECORDING_BYTES:
+            return Response({'error': 'The file is too large (max 500 MB).'}, status=400)
+        if not os.environ.get('GEMINI_API_KEY', '').strip():
+            return Response({'error': 'AI summaries are not set up: GEMINI_API_KEY is missing on the server.'}, status=503)
+
+        # Save to a temporary file; the background thread deletes it when done
+        suffix = os.path.splitext(upload.name)[1].lower()
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            for chunk in upload.chunks():
+                tmp.write(chunk)
+            path = tmp.name
+
+        summary = LectureSummary.objects.create(
+            lecture=lecture, course=lecture.course, date=lecture.date,
+            status='processing', source_name=upload.name,
+        )
+        threading.Thread(
+            target=_process_summary,
+            args=(summary.id, path, f'{lecture.course.code} lecture {lecture.number}', lecture.topic),
+            daemon=True,
+        ).start()
+
+        return Response(LectureSummarySerializer(summary).data, status=status.HTTP_202_ACCEPTED)
 
 
 # ──────────────────────────── Attendance Views ────────────────────────────
@@ -694,7 +769,12 @@ def respond_to_poll(request, poll_id):
 # ──────────────────────────── Lecture Summary Views ────────────────────────────
 
 class LectureSummaryViewSet(viewsets.ModelViewSet):
+    """
+    Read and delete lecture summaries. New summaries are created by uploading a
+    recording to a lecture: POST /api/lectures/<id>/summary/.
+    """
     serializer_class = LectureSummarySerializer
+    http_method_names = ['get', 'delete', 'head', 'options']
 
     def get_queryset(self):
         user = self.request.user
@@ -705,44 +785,16 @@ class LectureSummaryViewSet(viewsets.ModelViewSet):
             enrolled_ids = StudentCourse.objects.filter(
                 student=user
             ).values_list('course_id', flat=True)
-            qs = LectureSummary.objects.filter(course_id__in=enrolled_ids)
+            qs = LectureSummary.objects.filter(course_id__in=enrolled_ids, status='ready')
 
         if course_id:
             qs = qs.filter(course_id=course_id)
         return qs
 
-    def perform_create(self, serializer):
-        if self.request.user.role != 'lecturer':
-            raise permissions.PermissionDenied("Only lecturers.")
-        serializer.save()
-
-    @action(detail=False, methods=['post'])
-    def generate(self, request):
-        """Generate an AI/ML lecture summary from video transcript or notes (Lecturer only)."""
-        if request.user.role != 'lecturer':
-            return Response({'error': 'Only lecturers can generate lecture summaries'}, status=403)
-
-        course_id = request.data.get('course_id')
-        topic = request.data.get('topic', 'Classroom Lecture')
-        notes = request.data.get('notes', '')
-        summary_date = request.data.get('date', str(date.today()))
-
-        try:
-            course = Course.objects.get(id=course_id, lecturer=request.user)
-        except Course.DoesNotExist:
-            return Response({'error': 'Course not found or unauthorized'}, status=404)
-
-        if not notes.strip():
-            return Response({'error': 'Lecture transcript or notes are required'}, status=400)
-
-        ai_summary = summarize_lecture_content(topic=topic, transcript_or_notes=notes)
-        summary = LectureSummary.objects.create(
-            course=course,
-            date=summary_date,
-            ai_summary=ai_summary
-        )
-
-        return Response(LectureSummarySerializer(summary).data, status=status.HTTP_201_CREATED)
+    def perform_destroy(self, instance):
+        if self.request.user.role != 'lecturer' or instance.course.lecturer != self.request.user:
+            raise permissions.PermissionDenied("Only the course lecturer can delete a summary.")
+        instance.delete()
 
 
 # ──────────────────────────── Comment Views ────────────────────────────

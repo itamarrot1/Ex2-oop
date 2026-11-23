@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from .models import (
     Course, StudentCourse, Attendance, Assignment,
     Submission, Poll, PollResponse, LectureSummary,
@@ -17,11 +20,12 @@ class LectureSerializer(serializers.ModelSerializer):
     attended_count = serializers.SerializerMethodField()
     student_count = serializers.SerializerMethodField()
     my_status = serializers.SerializerMethodField()
+    summaries = serializers.SerializerMethodField()
 
     class Meta:
         model = Lecture
         fields = ['id', 'course', 'number', 'date', 'topic', 'created_at',
-                  'attended_count', 'student_count', 'my_status']
+                  'attended_count', 'student_count', 'my_status', 'summaries']
         read_only_fields = ['id', 'created_at']
         validators = [
             serializers.UniqueTogetherValidator(
@@ -43,6 +47,14 @@ class LectureSerializer(serializers.ModelSerializer):
             return None
         record = obj.attendances.filter(student=request.user).first()
         return record.status if record else 'absent'
+
+    def get_summaries(self, obj):
+        """Newest first. Students only see finished summaries."""
+        qs = obj.summaries.all()
+        request = self.context.get('request')
+        if request and request.user.role == 'student':
+            qs = qs.filter(status='ready')
+        return LectureSummarySerializer(qs, many=True).data
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -78,7 +90,9 @@ class CourseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Course
         fields = ['id', 'name', 'code', 'lecturer', 'lecturer_name', 'student_count', 'created_at']
-        read_only_fields = ['id', 'created_at']
+        # lecturer is set by the server from the signed-in user (CourseViewSet.perform_create),
+        # never taken from the request — otherwise one could create a course in someone else's name
+        read_only_fields = ['id', 'lecturer', 'created_at']
 
     def get_lecturer_name(self, obj):
         return f"{obj.lecturer.first_name} {obj.lecturer.last_name}".strip() or obj.lecturer.username
@@ -200,10 +214,26 @@ class PollResponseSerializer(serializers.ModelSerializer):
 
 
 class LectureSummarySerializer(serializers.ModelSerializer):
+    # A summary stuck in "processing" this long was interrupted (e.g. the server restarted)
+    STUCK_AFTER = timedelta(minutes=30)
+
+    status = serializers.SerializerMethodField()
+    error = serializers.SerializerMethodField()
+
     class Meta:
         model = LectureSummary
-        fields = ['id', 'course', 'date', 'ai_summary', 'created_at']
-        read_only_fields = ['id', 'created_at']
+        fields = ['id', 'lecture', 'course', 'date', 'ai_summary', 'status', 'error',
+                  'source_name', 'created_at', 'updated_at']
+        read_only_fields = fields
+
+    def _is_stuck(self, obj):
+        return obj.status == 'processing' and timezone.now() - obj.updated_at > self.STUCK_AFTER
+
+    def get_status(self, obj):
+        return 'failed' if self._is_stuck(obj) else obj.status
+
+    def get_error(self, obj):
+        return 'Processing was interrupted. Please upload the recording again.' if self._is_stuck(obj) else obj.error
 
 
 class CommentSerializer(serializers.ModelSerializer):

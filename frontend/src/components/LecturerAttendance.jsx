@@ -19,6 +19,7 @@ import {
 import { playSoundToken } from '../services/soundAuth';
 import { SectionTitle, EmptyState, Loading } from './ui';
 import usePolling from '../hooks/usePolling';
+import LectureSummaryPanel from './LectureSummaryPanel';
 
 const monoSx = { fontFamily: 'ui-monospace, Consolas, monospace' };
 const STATUS_COLORS = { present: 'success.main', late: 'warning.main', absent: 'error.main' };
@@ -92,7 +93,7 @@ function LectureDialog({ open, mode, initial, onClose, onSave }) {
 
 // ───────────────────────── One lecture ─────────────────────────
 
-function LectureDetail({ lecture, onBack, onEdit, showMsg }) {
+function LectureDetail({ lecture, onBack, onEdit, onChanged, showMsg }) {
   const [roster, setRoster] = useState(null);
   const [session, setSession] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -273,6 +274,14 @@ function LectureDetail({ lecture, onBack, onEdit, showMsg }) {
           </Table>
         </Card>
       )}
+
+      {/* Summary */}
+      <Box sx={{ mt: 5 }}>
+        <SectionTitle>Lecture summary</SectionTitle>
+        <Card sx={{ p: 3 }}>
+          <LectureSummaryPanel lecture={lecture} isLecturer onChanged={onChanged} />
+        </Card>
+      </Box>
     </>
   );
 }
@@ -339,6 +348,7 @@ export default function LecturerAttendance({ course, showMsg }) {
           lecture={selected}
           onBack={() => { setSelectedId(null); loadLectures(); }}
           onEdit={() => openEdit(selected)}
+          onChanged={loadLectures}
           showMsg={showMsg}
         />
         {dialogEl}

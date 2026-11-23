@@ -160,10 +160,16 @@ export const respondToPoll = (pollId, selectedOption) =>
   api.post(`/polls/${pollId}/respond/`, { selected_option: selectedOption });
 
 // Lecture Summaries
-export const getSummaries = (courseId) =>
-  api.get(`/summaries/${courseId ? `?course_id=${courseId}` : ''}`);
-export const createSummary = (data) => api.post('/summaries/', data);
-export const generateSummary = (data) => api.post('/summaries/generate/', data);
+export const getLecture = (id) => api.get(`/lectures/${id}/`);
+export const uploadLectureRecording = (lectureId, file, onProgress) => {
+  const form = new FormData();
+  form.append('recording', file);
+  return api.post(`/lectures/${lectureId}/summary/`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress: (e) => onProgress?.(e.total ? Math.round((e.loaded * 100) / e.total) : 0),
+  });
+};
+export const deleteSummary = (id) => api.delete(`/summaries/${id}/`);
 
 // Comments
 export const getComments = (courseId) =>

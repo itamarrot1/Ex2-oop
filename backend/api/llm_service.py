@@ -82,32 +82,4 @@ def evaluate_code_submission(assignment_title, prompt_text, code_content):
 """
     return final_score, feedback.strip()
 
-
-def summarize_lecture_content(topic, transcript_or_notes):
-    """
-    Summarizes lecture recordings, transcript, or classroom notes into a structured study guide.
-    """
-    sentences = [s.strip() for s in transcript_or_notes.replace('\n', '. ').split('.') if s.strip()]
-    word_count = len(transcript_or_notes.split())
-    
-    summary = f"""### 🎓 ML Lecture Summary: {topic}
-*(Extracted from recorded classroom session & transcription)*
-
-#### 📌 Overview & Core Objectives:
-The session explored key concepts in **{topic}**, covering theoretical underpinnings and practical engineering trade-offs. 
-Key themes emphasized during the lecture included architectural separation of concerns, testability, and algorithmic robustness.
-
-#### 🔑 Key Concepts Discussed:
-1. **Architectural Principles:** Understanding modular component boundaries and state management.
-2. **Practical Implementation:** Translating specifications into clean, maintainable, and verified code.
-3. **Common Pitfalls & Best Practices:** Avoiding tight coupling, validating boundary inputs, and designing intuitive user interactions.
-
-#### 💡 Lecture Highlights & Notes:
-- Total content analyzed: ~{word_count} words across {max(len(sentences), 1)} discussion segments.
-- Lecturer highlighted the importance of real-world constraints and iterative refinement.
-
-#### ❓ Suggested Review Questions for Students:
-- How does the design presented in class decouple the user interface from underlying persistence?
-- What are the trade-offs of the chosen data models under concurrent access?
-"""
-    return summary.strip()
+# Lecture summaries are created from real recordings by gemini_service.py.

@@ -56,7 +56,10 @@ export default function CoursesPage() {
       showMsg('Course created', 'success');
       fetchData();
     } catch (err) {
-      showMsg(err.response?.data?.code?.[0] || 'Error creating course', 'error');
+      // Show the server's actual reason, e.g. {"code": ["course with this code already exists."]}
+      const data = err.response?.data;
+      const firstError = data && typeof data === 'object' ? Object.values(data).flat()[0] : null;
+      showMsg(firstError || 'Error creating course', 'error');
     }
   };
 

@@ -68,17 +68,11 @@ def test():
     comp_res = json.loads(res.read().decode())
     print(f'✅ Anonymous compare OK! Submissions: {len(comp_res.get("submissions", []))}')
 
-    # 7. Lecture Summary Generation
-    req = urllib.request.Request('http://127.0.0.1:8000/api/summaries/generate/',
-        data=json.dumps({
-            'course_id': 1,
-            'topic': 'Design Patterns & Vibe Coding',
-            'notes': 'Today we covered the Strategy and Observer design patterns. We discussed when to decouple algorithms from client execution. Next class we will cover Factory and Singleton.'
-        }).encode(),
-        headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'})
-    res = urllib.request.urlopen(req)
-    sum_res = json.loads(res.read().decode())
-    print(f'✅ Lecture Summary generation OK! ID: {sum_res.get("id")}')
+    # 7. Lecture summaries are listed per lecture (creating one needs a recording + Gemini key)
+    req = urllib.request.Request(f'http://127.0.0.1:8000/api/lectures/{lecture["id"]}/',
+        headers={'Authorization': f'Bearer {token}'})
+    lec = json.loads(urllib.request.urlopen(req).read().decode())
+    print(f'✅ Lecture {lec["number"]} has {len(lec["summaries"])} summary/summaries')
 
     # 8. CSV Export
     req = urllib.request.Request('http://127.0.0.1:8000/api/attendance/export/1/',

@@ -168,15 +168,29 @@ class PollResponse(models.Model):
 
 
 class LectureSummary(models.Model):
-    """AI-generated summary of a lecture."""
+    """
+    AI-generated summary of one lecture, created from an uploaded recording.
+    A lecture may have several (e.g. after re-uploading); the newest is the current one.
+    """
+    STATUS_CHOICES = [
+        ('processing', 'Processing'),
+        ('ready', 'Ready'),
+        ('failed', 'Failed'),
+    ]
+    lecture = models.ForeignKey('Lecture', on_delete=models.CASCADE, related_name='summaries')
+    # course and date are copied from the lecture
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='summaries')
     date = models.DateField()
-    ai_summary = models.TextField()
+    ai_summary = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='processing')
+    error = models.TextField(blank=True, default='')
+    source_name = models.CharField(max_length=255, blank=True, default='')  # uploaded file name
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = 'lecture_summaries'
-        ordering = ['-date']
+        ordering = ['-created_at']
 
     def __str__(self):
         return f"Summary: {self.course.code} - {self.date}"
