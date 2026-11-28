@@ -306,13 +306,13 @@ sequenceDiagram
     FE ->> API: POST /api/submissions/ (multipart: assignment, text, files)
     API ->> API: validate enrollment, file type/size/content
     API ->> DB: save Submission (pending) + SubmissionFiles
-    API ->> G: upload PDFs (Files API); Word → extracted text
+    API ->> G: upload PDFs (Files API), send Word files as extracted text
     API ->> G: generateContent(prompt + instructions + assignment files + answer)
     alt model busy (503/429)
         API ->> G: retry with the next model (fallback list)
     end
     alt review succeeded
-        G -->> API: {"score": 87, "feedback": "### Summary …"}
+        G -->> API: JSON with score (e.g. 87) and Markdown feedback
         API ->> DB: Submission(ready, score, feedback)
     else AI unavailable
         API ->> DB: Submission(failed, error) — no made-up score
