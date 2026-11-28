@@ -1,8 +1,23 @@
 # Smart Classroom
 
-A web app for lecturers and students: attendance by sound, assignments with automatic code review, live polls and lecture summaries.
+A web app for lecturers and students: attendance by sound, AI homework review, live polls, class discussion and AI lecture summaries.
 
-**Stack:** Django REST (backend) · React + Vite (frontend) · SQLite
+**Stack:** Django REST (backend) · React + Vite (frontend) · SQLite · Gemini API (AI)
+
+## The problem
+
+Today's online teaching tools don't really help in class. Taking attendance wastes lecture time, lecturers can't tell in the moment whether the class understood, students wait days for homework feedback, and lecture recordings are rarely watched. We need simpler, LLM-ready tools that work on a student's phone.
+
+## Scope
+
+**In scope:**
+1. **Attendance:** the lecturer plays a short sound and students' phones check them in automatically (typed code as backup). Attendance is organized by lecture, with a semester overview and a spreadsheet (CSV) export.
+2. **Discussion:** students ask questions and comment in real time or later, optionally anonymously.
+3. **Live polls:** quick in-class polls with live results.
+4. **Lecture summaries:** the lecturer uploads a lecture recording and gets an AI summary for students.
+5. **Homework review:** students submit text or files (PDF/Word) and get an AI score and feedback, plus an anonymous comparison to the class. The lecturer can edit the final grade.
+
+**Out of scope:** integration with Moodle, Zoom or university systems; personal information beyond name and email; a native mobile app (the web app works on phones); production hosting.
 
 ---
 
