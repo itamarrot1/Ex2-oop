@@ -40,7 +40,22 @@ cd ..\frontend
 npm install
 ```
 
-**AI features (lecture summaries, homework review):** copy `backend/.env.example` to `backend/.env` and set `GEMINI_API_KEY` (free key from [Google AI Studio](https://aistudio.google.com)). Restart the backend after changing it. Note: on Gemini's free tier, Google may use uploaded content to improve its products.
+### Gemini API key (for the AI features)
+
+The AI features (homework review, lecture summaries) need a free Gemini API key. Everything else works without one; the AI buttons then show a clear "not set up" message.
+
+1. Go to [Google AI Studio](https://aistudio.google.com/apikey), sign in with a Google account, and click **Create API key**. Copy the key (it starts with `AIza`).
+2. Create the key file from the example (run from the project folder):
+   ```powershell
+   Copy-Item backend\.env.example backend\.env
+   ```
+3. Open `backend\.env` and paste the key after the `=`:
+   ```
+   GEMINI_API_KEY=AIza...your key...
+   ```
+4. Start (or restart) the backend.
+
+`backend/.env` is in `.gitignore`, so the key stays on your computer and is never committed. Note: on Gemini's free tier, Google may use uploaded content to improve its products.
 
 ## Run
 
