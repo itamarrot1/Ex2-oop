@@ -78,14 +78,16 @@ Use the tunnel address on phones: the sound check-in needs the microphone, which
 
 ## Tests
 
+Automated backend tests (53 tests, a temporary test database, Gemini mocked, no server needed):
 ```powershell
 .\venv\Scripts\Activate.ps1
-python backend/test_api.py
+cd backend
+python manage.py test api
 ```
 
-## Known issues
-
-- **Missing permission checks on edit/delete (IDOR).** Comments can be edited or deleted by any signed-in user who can see them, by calling the API directly. For example, a student can delete another student's comment with `DELETE /api/comments/<id>/`. The UI has no such buttons, but the server doesn't block the request.
-  **Fix:** check ownership in `perform_update` / `perform_destroy`, like `PollViewSet._require_owner` in [`backend/api/views.py`](backend/api/views.py). (Polls, assignments and summaries are already protected.)
+End-to-end script against the running servers (uses the dev database and the real Gemini API):
+```powershell
+python backend/test_api.py
+```
 
 Design documents are in [`docs/`](docs/).

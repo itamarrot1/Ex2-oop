@@ -48,10 +48,10 @@ Mapped to the exercise's To-Do list:
 | 6 | Main use cases / client stories | [`Use_Cases.md`](Use_Cases.md) |
 | 7 | Main software components | [`Architecture_and_Diagrams.md`](Architecture_and_Diagrams.md) §2 |
 | 8 | Low-level class and sequence diagrams | [`Architecture_and_Diagrams.md`](Architecture_and_Diagrams.md) §3–8 |
-| 9 | Testing strategy (per component) | [`Testing_Strategy.md`](Testing_Strategy.md) |
+| 9 | Testing strategy (per component) and automated tests | [`Testing_Strategy.md`](Testing_Strategy.md), `backend/api/tests.py` |
 | 10 | Working demo web application | `backend/`, `frontend/` (run instructions in the README) |
 | 11 | Demo in class | Live, lecturer on a laptop and students on phones |
-| 12 | Conclusion and results | Results summary document |
+| 12 | Conclusion and results | [`Results.md`](Results.md) |
 
 ## 5. Milestones
 
@@ -70,7 +70,7 @@ Mapped to the exercise's To-Do list:
 - **Frontend:** React 19, Vite, Material UI, Web Audio API
 - **AI:** Google Gemini API (homework review, lecture summaries)
 - **Access for phones:** Cloudflare Tunnel (HTTPS)
-- **Tooling:** Git + GitHub, oxlint, Mermaid
+- **Tooling:** Git + GitHub, oxlint, Mermaid, Django test runner
 
 ## 7. Acceptance criteria
 
@@ -81,6 +81,7 @@ Mapped to the exercise's To-Do list:
 5. A submitted answer (text or PDF/Word) receives a score and feedback, or a clear "review pending" state if the AI is unavailable, never an invented score.
 6. An uploaded lecture recording produces a summary that students can read.
 7. Students only see their own courses, submissions and grades; the class comparison shows scores only, without names or answers.
+8. The automated test suite (`python manage.py test api`) passes.
 
 ## 8. Assumptions and risks
 

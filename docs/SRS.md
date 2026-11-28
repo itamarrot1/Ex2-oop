@@ -112,6 +112,5 @@ Client–server. A React single-page app (served by Vite) talks to a Django REST
 - **Cloudflare Tunnel:** public HTTPS address for phones during demos.
 
 ## 6. Known limitations
-- Comments can still be edited or deleted by other course members through direct API calls (no ownership check yet). See the README's *Known issues*.
 - Live updates use polling rather than WebSockets; this is fine for a class but not for very large audiences.
 - Background summaries run in a thread inside the Django dev server; a server restart interrupts them (the page then shows *failed* and the recording can be uploaded again).

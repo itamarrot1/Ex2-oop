@@ -7,8 +7,9 @@ We test at four levels, from fast and automatic to manual on real devices:
 | Level | What | How | When |
 |---|---|---|---|
 | Static checks | Syntax, unused/undefined names, model consistency | `npx oxlint src`, `npx vite build`, `python manage.py check`, `makemigrations --check` | After every change |
-| Unit | Pure logic in the backend (no HTTP) | Python calls to functions in `gemini_service.py` and `views.py` | When logic changes |
-| API / integration | Endpoints, permissions, validation | `backend/test_api.py`, plus `curl` requests per scenario | After backend changes |
+| Unit | Pure logic in the backend (no HTTP) | Django `TestCase` in `backend/api/tests.py` | Every backend change (`python manage.py test api`) |
+| API / integration | Endpoints, permissions, validation | Django `APITestCase` in `backend/api/tests.py` (temporary test DB, Gemini mocked) | Every backend change |
+| End-to-end (scripted) | The main flow against the running servers and real Gemini | `backend/test_api.py` | Before the demo |
 | End-to-end (manual) | Full user flows in the browser and on a real phone | Demo checklist (§6) | Before the demo, after UI changes |
 
 The plan is organized by the **main software components** from [`Architecture_and_Diagrams.md`](Architecture_and_Diagrams.md) §2.
@@ -68,8 +69,14 @@ Run as API requests with real tokens (the UI hides most of these actions, so the
 | SEC-10 | Student | Check in with an expired or wrong code | 400 | ✅ |
 | SEC-11 | Student | View the class comparison before submitting | 403 | ✅ |
 | SEC-12 | Lecturer | Score outside 0–100 | 400 | ✅ |
+| SEC-13 | Student | Edit/delete another student's comment via API | 403 | ✅ (was possible before; fixed with TDD, see §5) |
 | SEC-14 | Student | Read classmates' answers through the class comparison response | Only `id`, `score`, `submitted_at` returned | ✅ (answers and feedback were returned before; fixed) |
-| SEC-13 | Student | Edit/delete another student's comment via API | 403 | ❌ **Known issue** (README) |
+| SEC-15 | Student | Delete an enrolled course via API | 403 | ✅ (was possible before; found by the suite, fixed) |
+| SEC-16 | Student | Create or change attendance records with a plain `POST`/`PATCH /api/attendance/` | 405 (read-only endpoint) | ✅ (was possible before; found by the suite, fixed) |
+| SEC-17 | Student | Post in the discussion of a course they're not in | 403 | ✅ (was possible before; found by the suite, fixed) |
+| SEC-18 | Lecturer | Rewrite a student's message (may only delete it, for moderation) | 403 | ✅ |
+
+All rows above are automated in `backend/api/tests.py` (§5).
 
 ---
 
@@ -88,7 +95,33 @@ AI output isn't exact, so we test **properties**, not exact text: valid JSON, sc
 
 ---
 
-## 5. Automated integration script
+## 5. Automated test suite
+
+`backend/api/tests.py` holds 53 Django tests, grouped by component:
+
+| Test class | Covers |
+|---|---|
+| `SoundTokenTests` | 2,000 generated codes: 6 hex chars, no doubled characters |
+| `AttendanceTests` | Check-in rules (valid / wrong / expired code, not enrolled, one record per lecture, absent → present), manual status, read-only attendance API |
+| `AttendanceSummaryTests` | Semester overview (late = attended, future lectures ignored, lowest rate first), CSV export, student access |
+| `CourseAccessTests`, `AssignmentAndPollAccessTests` | SEC-01, 03, 04, 05, 07, 15 |
+| `PollTests` | Vote, change vote, invalid option, closed poll, not enrolled |
+| `CommentTests` | SEC-13, 17, 18, anonymous messages |
+| `SubmissionTests` | AI review (mocked), AI failure path, file validation (real PDF, renamed text file, `.exe`), SEC-02, 06, 09, 11, 12, 14 |
+| `FileHelperTests` | Supported extensions, Word text extraction, broken Word file |
+
+```powershell
+.\venv\Scripts\Activate.ps1
+cd backend
+python manage.py test api
+```
+
+- **Isolated:** Django creates a temporary empty database for each run, and uploads go to a temporary folder, so `db.sqlite3` and `media/` are never touched.
+- **Offline:** `review_submission` is replaced by `unittest.mock.patch`, which returns a fixed score or raises `GeminiError`. This tests *our* handling of the AI's answer, and the suite needs no key or quota. The real AI is covered by §4 and the script below.
+
+**TDD for the fix:** the comment tests (SEC-13) were written first and failed (a student got `200` when editing someone else's message and `204` when deleting it). Then ownership checks were added in `CommentViewSet.perform_update` / `perform_destroy`, and the tests passed. Writing the suite also exposed three holes nobody had noticed (SEC-15, 16, 17). The first run had 8 failures; after the fixes all 53 tests pass.
+
+### End-to-end script
 
 `backend/test_api.py` runs the main flow against a running server: lecturer login → latest lecture (created if missing) → start check-in → student login → sound sign-in → submission and review → class comparison → lecture summaries list → CSV export.
 
@@ -112,6 +145,6 @@ python backend/test_api.py
 7. Check light/dark mode and the phone layout.
 
 ## 7. Future improvements
-- Turn the API checks in §3 into a Django `TestCase` suite with a separate test database, and run it in GitHub Actions on every push.
-- Mock the Gemini API in tests so they run offline and without quota.
-- Fix SEC-13 and add it to the suite.
+- Run `python manage.py test api` in GitHub Actions on every push.
+- Frontend component tests (e.g. Vitest + React Testing Library) for the flows that are manual today.
+- Measure coverage (`coverage.py`) to find untested code.

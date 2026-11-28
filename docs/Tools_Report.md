@@ -22,6 +22,7 @@ For each area it lists the tool we chose, the alternatives we considered, and wh
 | Background work | **Python thread** | Celery + Redis | Enough for lecture summaries in a demo; documented as a limitation. |
 | Diagrams | **Mermaid** (in Markdown) | draw.io, PlantUML | Diagrams live next to the code as text and GitHub renders them. |
 | Code quality | **oxlint**, `vite build`, `manage.py check` | ESLint | Fast checks after every change. |
+| Automated tests | **Django test runner** (`APITestCase`) + `unittest.mock` | pytest + pytest-django | Already part of Django, nothing to install; a temporary database per run. The mock replaces Gemini so 53 tests run offline in about 1 s. Writing them found 3 permission holes (see `Testing_Strategy.md` §5). |
 | Version control | **Git + GitHub** | — | History of every change; `.gitignore` keeps out `venv/`, `node_modules/`, the database, uploaded files and the API key. |
 
 ---

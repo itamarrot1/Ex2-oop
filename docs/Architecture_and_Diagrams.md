@@ -237,6 +237,11 @@ classDiagram
         +update()  "close / reopen"
         +destroy()
     }
+    class CommentViewSet {
+        +create()  "course members only"
+        +update()  "author only"
+        +destroy()  "author or course lecturer"
+    }
     class GeminiService {
         +review_submission(title, instructions, answer, files, instruction_files)
         +summarize_lecture_audio(path, name, topic)

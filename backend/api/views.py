@@ -133,6 +133,12 @@ class CourseViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("You can only edit your own courses.")
         serializer.save()
 
+    def perform_destroy(self, instance):
+        # Enrolled students can see the course, so without this check they could delete it
+        if self.request.user.role != 'lecturer' or instance.lecturer != self.request.user:
+            raise PermissionDenied("Only the course lecturer can delete this course.")
+        instance.delete()
+
     @action(detail=True, methods=['get'])
     def students(self, request, pk=None):
         """List students enrolled in a course (lecturer only)."""
@@ -375,7 +381,11 @@ class LectureViewSet(viewsets.ModelViewSet):
 
 # ──────────────────────────── Attendance Views ────────────────────────────
 
-class AttendanceViewSet(viewsets.ModelViewSet):
+class AttendanceViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Read-only. Attendance is written only by a check-in (sign_attendance_sound) or by the
+    lecturer (manual_attendance), which check the rules; a plain POST/PATCH would skip them.
+    """
     serializer_class = AttendanceSerializer
 
     def get_queryset(self):
@@ -1025,7 +1035,29 @@ class CommentViewSet(viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        serializer.save(student=self.request.user)
+        # Only people in the course may post: its lecturer or an enrolled student
+        course = serializer.validated_data['course']
+        user = self.request.user
+        if user.role == 'lecturer':
+            allowed = course.lecturer == user
+        else:
+            allowed = StudentCourse.objects.filter(student=user, course=course).exists()
+        if not allowed:
+            raise PermissionDenied("You are not part of this course.")
+        serializer.save(student=user)
+
+    def perform_update(self, serializer):
+        # Only the author may edit a message, and it stays in its course
+        if serializer.instance.student != self.request.user:
+            raise PermissionDenied("You can only edit your own messages.")
+        serializer.save(course=serializer.instance.course)
+
+    def perform_destroy(self, instance):
+        # The author, or the course lecturer (moderation), may delete a message
+        user = self.request.user
+        if instance.student != user and instance.course.lecturer != user:
+            raise PermissionDenied("You can only delete your own messages.")
+        instance.delete()
 
 
 # ──────────────────────────── Dashboard Stats ────────────────────────────
