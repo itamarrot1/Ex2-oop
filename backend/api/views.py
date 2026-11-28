@@ -6,13 +6,13 @@ import tempfile
 import threading
 from datetime import date, timedelta
 from django.db import close_old_connections
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import api_view, permission_classes, action
-from rest_framework.exceptions import PermissionDenied  # → 403 "You do not have permission"
+from rest_framework.exceptions import APIException, PermissionDenied  # PermissionDenied → 403
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -20,11 +20,12 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .gemini_service import (
     GeminiError, is_supported_audio, summarize_lecture_audio, review_submission, AUDIO_MIME_TYPES,
+    is_supported_submission_file, looks_like_valid_file,
 )
 from .models import (
     Course, StudentCourse, Attendance, Assignment,
     Submission, Poll, PollResponse, LectureSummary,
-    Comment, AttendanceSession, Lecture
+    Comment, AttendanceSession, Lecture, SubmissionFile, AssignmentFile, DiscussionSeen
 )
 from .serializers import (
     UserSerializer, RegisterSerializer, CourseSerializer,
@@ -38,6 +39,8 @@ User = get_user_model()
 logger = logging.getLogger(__name__)
 
 MAX_RECORDING_BYTES = 500 * 1024 * 1024  # 500 MB
+MAX_SUBMISSION_FILES = 10
+MAX_SUBMISSION_FILE_BYTES = 20 * 1024 * 1024  # 20 MB per attached file
 
 
 def _process_summary(summary_id, path, display_name, topic):
@@ -189,6 +192,14 @@ class CourseViewSet(viewsets.ModelViewSet):
             StudentCourse.objects.filter(student=request.user, course=course).delete()
             return Response({'message': 'Unenrolled successfully'})
         return Response({'error': 'Not authorized'}, status=403)
+
+    @action(detail=True, methods=['post'], url_path='discussion-seen')
+    def discussion_seen(self, request, pk=None):
+        """Mark this course's discussion as read by the current user (called when they open it)."""
+        course = self.get_object()  # only the lecturer or enrolled students can see the course
+        DiscussionSeen.objects.update_or_create(
+            user=request.user, course=course, defaults={'seen_at': timezone.now()})
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['get'], url_path='attendance-summary')
     def attendance_summary(self, request, pk=None):
@@ -608,20 +619,75 @@ class AssignmentViewSet(viewsets.ModelViewSet):
         course = serializer.validated_data['course']
         if course.lecturer != self.request.user:
             raise PermissionDenied("Not your course.")
-        serializer.save()
+
+        uploads = self.request.FILES.getlist('files')
+        _check_uploads(uploads)
+        if not serializer.validated_data.get('prompt_text', '').strip() and not uploads:
+            raise BadRequest('Write instructions or attach a file.')
+        assignment = serializer.save()
+        _attach_files(assignment, uploads, AssignmentFile, 'assignment', cleanup=assignment.delete)
 
     def perform_update(self, serializer):
         if self.request.user.role != 'lecturer':
             raise PermissionDenied("Only lecturers can update assignments.")
         if serializer.instance.course.lecturer != self.request.user:
             raise PermissionDenied("Not your course.")
-        serializer.save()
+        uploads = self.request.FILES.getlist('files')  # new files are added to the existing ones
+        _check_uploads(uploads, already=serializer.instance.files.count())
+        assignment = serializer.save()
+        _attach_files(assignment, uploads, AssignmentFile, 'assignment')
+
+    @action(detail=True, methods=['get', 'delete'], url_path=r'files/(?P<file_id>\d+)')
+    def file(self, request, pk=None, file_id=None):
+        """GET: download an instructions file (lecturer + enrolled students). DELETE: lecturer removes it."""
+        assignment = self.get_object()  # get_queryset already limits who can see this assignment
+        attachment = assignment.files.filter(id=file_id).first()
+        if not attachment:
+            return Response({'error': 'File not found'}, status=404)
+        if request.method == 'DELETE':
+            if request.user.role != 'lecturer' or assignment.course.lecturer != request.user:
+                raise PermissionDenied('Only the course lecturer can remove files.')
+            attachment.delete()  # also removes it from disk
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        return FileResponse(attachment.file.open('rb'), as_attachment=True, filename=attachment.original_name)
 
     def perform_destroy(self, instance):
         # Without this check any enrolled student could delete an assignment through the API
         if self.request.user.role != 'lecturer' or instance.course.lecturer != self.request.user:
             raise PermissionDenied("Only the course lecturer can delete this assignment.")
         instance.delete()  # its submissions are deleted with it (CASCADE)
+
+
+# ──────────────────────────── Attached files (assignments & submissions) ────────────────────────────
+
+class BadRequest(APIException):
+    status_code = 400
+    default_detail = 'Bad request.'
+
+
+def _check_uploads(uploads, already=0):
+    """Reject unsupported, too many or too large files (PDF / Word only)."""
+    if len(uploads) + already > MAX_SUBMISSION_FILES:
+        raise BadRequest(f'You can attach up to {MAX_SUBMISSION_FILES} files.')
+    for f in uploads:
+        if not is_supported_submission_file(f.name):
+            raise BadRequest(f'"{f.name}": only PDF and Word (.docx) files can be attached.')
+        if f.size > MAX_SUBMISSION_FILE_BYTES:
+            raise BadRequest(f'"{f.name}" is too large (max 20 MB per file).')
+
+
+def _attach_files(owner, uploads, model, owner_field, cleanup=None):
+    """Save uploaded files for an assignment/submission; reject files whose content isn't real PDF/Word."""
+    saved = []
+    for f in uploads:
+        row = model.objects.create(**{owner_field: owner}, file=f, original_name=f.name[:255], size=f.size)
+        saved.append(row)
+        if not looks_like_valid_file(row.file.path):
+            for r in saved:
+                r.delete()
+            if cleanup:
+                cleanup()
+            raise BadRequest(f'"{f.name}" doesn\'t look like a real PDF/Word file.')
 
 
 # ──────────────────────────── Submission Views ────────────────────────────
@@ -637,8 +703,10 @@ def _review_submission(submission):
         score, feedback = review_submission(
             title=submission.assignment.title,
             instructions=submission.assignment.prompt_text,
-            submission=submission.code_content,  # the student's answer (code or text)
+            submission=submission.code_content,  # the student's typed answer (code or text), may be empty
             course=f'{course.code} - {course.name}',
+            attachments=[(f.file.path, f.original_name) for f in submission.files.all()],
+            instruction_files=[(f.file.path, f.original_name) for f in submission.assignment.files.all()],
         )
         submission.score = score
         submission.llm_feedback = feedback
@@ -681,8 +749,20 @@ class SubmissionViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Not enrolled in this course.")
 
         code = serializer.validated_data.get('code_content', '')
+        uploads = request.FILES.getlist('files')
 
-        # Save the code first, so the submission is never lost even if the AI is unavailable
+        # Validate attachments before saving anything
+        if not code.strip() and not uploads:
+            return Response({'error': 'Write an answer or attach a file.'}, status=400)
+        if len(uploads) > MAX_SUBMISSION_FILES:
+            return Response({'error': f'You can attach up to {MAX_SUBMISSION_FILES} files.'}, status=400)
+        for f in uploads:
+            if not is_supported_submission_file(f.name):
+                return Response({'error': f'"{f.name}": only PDF and Word (.docx) files can be attached.'}, status=400)
+            if f.size > MAX_SUBMISSION_FILE_BYTES:
+                return Response({'error': f'"{f.name}" is too large (max 20 MB per file).'}, status=400)
+
+        # Save the answer first, so the submission is never lost even if the AI is unavailable
         submission, created = Submission.objects.update_or_create(
             assignment=assignment,
             student=request.user,
@@ -695,12 +775,37 @@ class SubmissionViewSet(viewsets.ModelViewSet):
                 'edited_by_lecturer': False,  # a new answer needs a new grade
             }
         )
+
+        # A resubmission replaces the previous attachments
+        for old in submission.files.all():
+            old.delete()  # also removes the file from disk
+        for f in uploads:
+            saved = SubmissionFile.objects.create(
+                submission=submission, file=f, original_name=f.name[:255], size=f.size)
+            if not looks_like_valid_file(saved.file.path):
+                submission.files.all().delete()
+                if created:
+                    submission.delete()
+                return Response({'error': f'"{f.name}" doesn\'t look like a real PDF/Word file.'}, status=400)
+
         _review_submission(submission)
 
         return Response(
             SubmissionSerializer(submission).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
         )
+
+    @action(detail=True, methods=['get'], url_path=r'files/(?P<file_id>\d+)')
+    def download_file(self, request, pk=None, file_id=None):
+        """
+        Download an attached file. get_object() already limits access to the student who
+        submitted it and the lecturer of the course (see get_queryset).
+        """
+        submission = self.get_object()
+        attachment = submission.files.filter(id=file_id).first()
+        if not attachment:
+            return Response({'error': 'File not found'}, status=404)
+        return FileResponse(attachment.file.open('rb'), as_attachment=True, filename=attachment.original_name)
 
     @action(detail=True, methods=['post'])
     def trigger_review(self, request, pk=None):
@@ -934,7 +1039,32 @@ def dashboard_stats(request):
     if user.role == 'lecturer':
         courses = Course.objects.filter(lecturer=user)
         total_students = StudentCourse.objects.filter(course__in=courses).values('student').distinct().count()
+
+        # New discussion messages: written by others since the lecturer last opened that discussion
+        seen = dict(DiscussionSeen.objects.filter(user=user, course__in=courses).values_list('course_id', 'seen_at'))
+        new_messages = []
+        for course in courses:
+            qs = Comment.objects.filter(course=course).exclude(student=user)
+            if course.id in seen:
+                qs = qs.filter(created_at__gt=seen[course.id])
+            count = qs.count()
+            if count:
+                latest = qs.order_by('-created_at').first()
+                new_messages.append({
+                    'course_id': course.id,
+                    'code': course.code,
+                    'name': course.name,
+                    'count': count,
+                    'latest_at': latest.created_at,
+                    'latest_text': latest.text[:120],
+                    'latest_author': 'Anonymous' if latest.is_anonymous
+                    else (f"{latest.student.first_name} {latest.student.last_name}".strip() or latest.student.username),
+                })
+        new_messages.sort(key=lambda m: m['latest_at'], reverse=True)
+
         return Response({
+            'new_messages_total': sum(m['count'] for m in new_messages),
+            'new_messages': new_messages,
             'total_courses': courses.count(),
             'total_students': total_students,
             'total_assignments': Assignment.objects.filter(course__in=courses).count(),
@@ -942,12 +1072,33 @@ def dashboard_stats(request):
             'active_polls': Poll.objects.filter(course__in=courses, is_active=True).count(),
         })
     else:
-        enrolled = StudentCourse.objects.filter(student=user)
+        enrolled = StudentCourse.objects.filter(student=user).select_related('course')
         course_ids = enrolled.values_list('course_id', flat=True)
+
+        # Attendance per course: lectures up to today, late counts as attended
+        # (same rule as the lecturer's semester overview)
+        today = timezone.localdate()
+        by_course = []
+        for e in enrolled:
+            lectures = Lecture.objects.filter(course=e.course, date__lte=today)
+            total = lectures.count()
+            records = Attendance.objects.filter(student=user, lecture__in=lectures)
+            attended = records.filter(status__in=['present', 'late']).count()
+            by_course.append({
+                'course_id': e.course.id,
+                'code': e.course.code,
+                'name': e.course.name,
+                'attended': attended,
+                'late': records.filter(status='late').count(),
+                'total': total,
+                'rate': round(attended * 100 / total) if total else None,
+            })
+
         return Response({
             'enrolled_courses': enrolled.count(),
             'total_assignments': Assignment.objects.filter(course_id__in=course_ids).count(),
             'my_submissions': Submission.objects.filter(student=user).count(),
             'attendance_count': Attendance.objects.filter(student=user, status='present').count(),
             'active_polls': Poll.objects.filter(course_id__in=course_ids, is_active=True).count(),
+            'attendance_by_course': by_course,
         })

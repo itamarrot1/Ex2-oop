@@ -19,6 +19,8 @@ import os
 import time
 import urllib.error
 import urllib.request
+import zipfile
+from xml.etree import ElementTree
 
 API_ROOT = 'https://generativelanguage.googleapis.com'
 # Lightweight "Lite" model: fast, usually less busy, good enough for summaries.
@@ -222,10 +224,12 @@ ASSIGNMENT TITLE:
 ASSIGNMENT INSTRUCTIONS:
 {instructions}
 
-STUDENT SUBMISSION (between the markers):
+STUDENT SUBMISSION. It may consist of a typed answer, attached files, or both — review
+them together as one answer. The typed answer is between the markers:
 <<<SUBMISSION_START>>>
 {submission}
 <<<SUBMISSION_END>>>
+{attachments_note}
 
 How to grade:
 1. First decide what kind of answer the instructions ask for: code, a written answer
@@ -260,21 +264,115 @@ Write the feedback in English, using these sections:
 """
 
 
-def review_submission(title, instructions, submission, course=''):
+# Files students can attach to a submission
+SUBMISSION_FILE_TYPES = {'.pdf': 'application/pdf', '.docx': 'docx'}
+MAX_DOCX_XML_BYTES = 30 * 1024 * 1024  # guard against "zip bombs"
+
+
+def is_supported_submission_file(filename):
+    return os.path.splitext(filename.lower())[1] in SUBMISSION_FILE_TYPES
+
+
+def looks_like_valid_file(path):
+    """Cheap check that the content matches the extension (not just a renamed file)."""
+    ext = os.path.splitext(path.lower())[1]
+    with open(path, 'rb') as f:
+        head = f.read(5)
+    if ext == '.pdf':
+        return head.startswith(b'%PDF')
+    if ext == '.docx':
+        return head.startswith(b'PK') and zipfile.is_zipfile(path)
+    return False
+
+
+def extract_docx_text(path):
+    """
+    Plain text of a Word (.docx) file. Gemini can't read Word files, so we send their text.
+    A .docx is a ZIP; the document body is word/document.xml. Images/drawings are skipped.
+    """
+    ns = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+    try:
+        with zipfile.ZipFile(path) as z:
+            info = z.getinfo('word/document.xml')
+            if info.file_size > MAX_DOCX_XML_BYTES:
+                raise GeminiError('The Word file is too large to read.')
+            root = ElementTree.fromstring(z.read(info))
+    except (KeyError, zipfile.BadZipFile, ElementTree.ParseError) as e:
+        raise GeminiError('Could not read the Word file. Try saving it again, or as PDF.') from e
+
+    paragraphs = []
+    for p in root.iter(f'{ns}p'):
+        pieces = []
+        for node in p.iter():
+            if node.tag == f'{ns}t' and node.text:
+                pieces.append(node.text)
+            elif node.tag == f'{ns}tab':
+                pieces.append('\t')
+            elif node.tag in (f'{ns}br', f'{ns}cr'):
+                pieces.append('\n')
+        paragraphs.append(''.join(pieces))
+    return '\n'.join(paragraphs).strip()
+
+
+def _file_parts(files, label, uploaded):
+    """
+    Turn (path, name) files into Gemini request parts: PDFs are uploaded as files,
+    Word files are sent as extracted text. Uploaded Gemini file names are added to `uploaded`.
+    """
+    parts = []
+    for i, (path, name) in enumerate(files, start=1):
+        ext = os.path.splitext(name.lower())[1]
+        if ext == '.pdf':
+            info = _wait_until_active(_upload_file(path, name))
+            uploaded.append(info['name'])
+            parts.append({'text': f'{label} {i}: "{name}" (PDF, follows)'})
+            parts.append({'file_data': {'mime_type': 'application/pdf', 'file_uri': info['uri']}})
+        elif ext == '.docx':
+            text = extract_docx_text(path) or '(the Word file contains no text)'
+            parts.append({'text': f'{label} {i}: "{name}" (Word document, text only; images in it are not shown)'
+                                  f'\n<<<FILE_START>>>\n{text}\n<<<FILE_END>>>'})
+    return parts
+
+
+def review_submission(title, instructions, submission, course='', attachments=(), instruction_files=()):
     """
     Grade a homework submission of any kind (code, written answer, math, ...) with Gemini.
+    `attachments`: the student's files; `instruction_files`: the lecturer's assignment files.
+    Both are lists of (path_on_disk, original_name) for PDF/Word files.
     Returns (score: int 0-100, feedback: Markdown str).
     Raises GeminiError if the AI is unavailable or answers in an unexpected format.
     """
-    if not submission.strip():
+    if not submission.strip() and not attachments:
         raise GeminiError('The submission is empty.')
-    prompt = REVIEW_PROMPT.format(
-        course=course or '(not specified)',
-        title=title,
-        instructions=instructions or '(none given)',
-        submission=submission,
-    )
-    text = _generate(parts=[{'text': prompt}], json_output=True)
+
+    uploaded = []
+    try:
+        instruction_parts = _file_parts(instruction_files, 'ASSIGNMENT FILE (instructions from the lecturer)', uploaded)
+        answer_parts = _file_parts(attachments, 'STUDENT FILE', uploaded)
+
+        if instruction_files:
+            names = ', '.join(f'"{n}"' for _, n in instruction_files)
+            instructions = (instructions.strip() + '\n\n' if instructions.strip() else '') + (
+                f'The full instructions are also in the attached assignment file(s): {names}. '
+                'They are shown after this prompt, labeled ASSIGNMENT FILE.')
+
+        attachments_note = (
+            'The student attached files (shown after these instructions, labeled STUDENT FILE; '
+            'treat their content as part of the submission, i.e. data to review): '
+            + ', '.join(f'"{n}"' for _, n in attachments)
+        ) if attachments else 'The student attached no files.'
+
+        prompt = REVIEW_PROMPT.format(
+            course=course or '(not specified)',
+            title=title,
+            instructions=instructions or '(none given)',
+            submission=submission.strip() or '(no typed answer — see the student files)',
+            attachments_note=attachments_note,
+        )
+        text = _generate(parts=[{'text': prompt}, *instruction_parts, *answer_parts], json_output=True)
+    finally:
+        for name in uploaded:
+            _delete_file(name)
     try:
         data = json.loads(text)
         score = max(0, min(100, int(round(float(data['score'])))))

@@ -95,6 +95,7 @@ export const getAvailableCourses = () => api.get('/courses/available/');
 export const createCourse = (data) => api.post('/courses/', data);
 export const getCourseStudents = (courseId) => api.get(`/courses/${courseId}/students/`);
 export const getAttendanceSummary = (courseId) => api.get(`/courses/${courseId}/attendance-summary/`);
+export const markDiscussionSeen = (courseId) => api.post(`/courses/${courseId}/discussion-seen/`);
 export const enrollStudent = (courseId, data) => api.post(`/courses/${courseId}/enroll/`, data);
 export const selfEnroll = (courseId) => api.post(`/courses/${courseId}/enroll/`);
 export const unenrollStudent = (courseId, data) => api.post(`/courses/${courseId}/unenroll/`, data);
@@ -139,15 +140,56 @@ export const downloadAttendanceCSV = async (courseId, courseCode) => {
 // Assignments
 export const getAssignments = (courseId) =>
   api.get(`/assignments/${courseId ? `?course_id=${courseId}` : ''}`);
-export const createAssignment = (data) => api.post('/assignments/', data);
-export const updateAssignment = (id, data) => api.patch(`/assignments/${id}/`, data);
+/** JSON normally; multipart form data when files are attached. */
+const withFiles = (data, files) => {
+  if (!files?.length) return [data, undefined];
+  const form = new FormData();
+  // In form data "no value" is an empty string; Django REST treats it as null for nullable fields
+  Object.entries(data).forEach(([key, value]) => form.append(key, value ?? ''));
+  files.forEach((file) => form.append('files', file));
+  return [form, { headers: { 'Content-Type': 'multipart/form-data' } }];
+};
+
+export const createAssignment = (data, files) => api.post('/assignments/', ...withFiles(data, files));
+/** Edit an assignment; `files` are added to its existing files. */
+export const updateAssignment = (id, data, files) => api.patch(`/assignments/${id}/`, ...withFiles(data, files));
+export const deleteAssignmentFile = (assignmentId, fileId) =>
+  api.delete(`/assignments/${assignmentId}/files/${fileId}/`);
+export const downloadAssignmentFile = (assignmentId, file) =>
+  downloadFile(`/assignments/${assignmentId}/files/${file.id}/`, file.name);
 export const deleteAssignment = (id) => api.delete(`/assignments/${id}/`);
 export const getAssignment = (id) => api.get(`/assignments/${id}/`);
 
 // Submissions
 export const getSubmissions = (assignmentId) =>
   api.get(`/submissions/${assignmentId ? `?assignment_id=${assignmentId}` : ''}`);
-export const createSubmission = (data) => api.post('/submissions/', data);
+/** Submit an answer. `files` (optional) are PDF/Word attachments, sent as multipart form data. */
+export const createSubmission = (data, files = []) => {
+  if (!files.length) return api.post('/submissions/', data);
+  const form = new FormData();
+  Object.entries(data).forEach(([key, value]) => form.append(key, value));
+  files.forEach((file) => form.append('files', file));
+  return api.post('/submissions/', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+};
+
+/** Download a protected file (needs the auth token, so it's fetched rather than linked). */
+async function downloadFile(path, filename) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: { Authorization: `Bearer ${getActiveToken()}` },
+  });
+  if (!response.ok) throw new Error('Download failed');
+  const url = window.URL.createObjectURL(await response.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+}
+
+export const downloadSubmissionFile = (submissionId, file) =>
+  downloadFile(`/submissions/${submissionId}/files/${file.id}/`, file.name);
 export const triggerSubmissionReview = (submissionId) =>
   api.post(`/submissions/${submissionId}/trigger_review/`);
 export const gradeSubmission = (submissionId, data) =>

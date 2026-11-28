@@ -93,6 +93,10 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
+# Uploaded files (submission attachments). Not served publicly: downloads go
+# through an API endpoint that checks permissions.
+MEDIA_ROOT = BASE_DIR / 'media'
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # CORS

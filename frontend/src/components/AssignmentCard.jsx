@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import {
-  Card, Box, Typography, Button, IconButton, Menu, MenuItem, ListItemIcon,
+  Card, Box, Typography, Button, IconButton, Menu, MenuItem, ListItemIcon, Chip,
   Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
+import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import { downloadAssignmentFile } from '../services/api';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -44,6 +47,7 @@ export default function AssignmentCard({
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
+  const [fileError, setFileError] = useState('');
   const due = dueInfo(a.due_date);
   const mine = a.my_submission;
   const submittedOn = mine
@@ -95,6 +99,26 @@ export default function AssignmentCard({
           {a.prompt_text}
         </Typography>
       )}
+
+      {/* The lecturer's instruction files — click to download */}
+      {a.files?.length > 0 && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
+          {a.files.map((f) => (
+            <Chip
+              key={f.id}
+              size="small"
+              variant="outlined"
+              icon={f.name.toLowerCase().endsWith('.pdf')
+                ? <PictureAsPdfOutlinedIcon fontSize="small" />
+                : <DescriptionOutlinedIcon fontSize="small" />}
+              label={f.name}
+              onClick={() => downloadAssignmentFile(a.id, f).catch(() => setFileError(`Could not download "${f.name}"`))}
+              sx={{ maxWidth: '100%' }}
+            />
+          ))}
+        </Box>
+      )}
+      {fileError && <Typography variant="caption" color="error.main">{fileError}</Typography>}
 
       {/* Action area */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 2.5, flexWrap: 'wrap' }}>

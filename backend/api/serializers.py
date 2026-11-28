@@ -142,8 +142,15 @@ class AssignmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Assignment
         fields = ['id', 'course', 'course_code', 'course_name', 'title', 'prompt_text', 'due_date', 'created_at',
-                  'submission_count', 'my_submission']
+                  'submission_count', 'my_submission', 'files']
         read_only_fields = ['id', 'created_at']
+        # Written instructions are optional when the lecturer attaches a file instead (checked in the view)
+        extra_kwargs = {'prompt_text': {'required': False, 'allow_blank': True}}
+
+    files = serializers.SerializerMethodField()
+
+    def get_files(self, obj):
+        return [{'id': f.id, 'name': f.original_name, 'size': f.size} for f in obj.files.all()]
 
     def get_submission_count(self, obj):
         return obj.submissions.count()
@@ -170,9 +177,16 @@ class SubmissionSerializer(serializers.ModelSerializer):
         fields = ['id', 'assignment', 'assignment_title', 'course_code', 'course_name',
                   'student', 'student_name', 'code_content',
                   'llm_feedback', 'score', 'review_status', 'review_error', 'edited_by_lecturer',
-                  'submitted_at']
+                  'files', 'submitted_at']
         read_only_fields = ['id', 'student', 'submitted_at', 'llm_feedback', 'score',
                             'review_status', 'review_error', 'edited_by_lecturer']
+        # The typed answer is optional when files are attached (checked in the view)
+        extra_kwargs = {'code_content': {'required': False, 'allow_blank': True}}
+
+    files = serializers.SerializerMethodField()
+
+    def get_files(self, obj):
+        return [{'id': f.id, 'name': f.original_name, 'size': f.size} for f in obj.files.all()]
 
     def get_student_name(self, obj):
         return f"{obj.student.first_name} {obj.student.last_name}".strip() or obj.student.username

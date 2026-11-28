@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
-  getAssignments, createAssignment, updateAssignment, deleteAssignment, createSubmission, compareSubmissions,
+  getAssignments, createAssignment, updateAssignment, deleteAssignment, deleteAssignmentFile,
+  createSubmission, compareSubmissions,
   getCourses,
 } from '../services/api';
 import { useNavigate } from 'react-router-dom';
@@ -67,14 +68,14 @@ export default function AssignmentsPage() {
     setTimeout(() => setMsg({ text: '', type: 'info' }), 4000);
   };
 
-  const handleSubmitCode = async () => {
-    if (!submissionText.trim() || !selectedAssignment) return;
+  const handleSubmitCode = async (files = []) => {
+    if ((!submissionText.trim() && !files.length) || !selectedAssignment) return;
     setIsSubmitting(true);
     try {
       const res = await createSubmission({
         assignment: selectedAssignment.id,
         code_content: submissionText,
-      });
+      }, files);
       if (res.data.review_status === 'ready') {
         showMsg(`Submitted. Score: ${res.data.score}/100. See the feedback in Submissions.`, 'success');
       } else {
@@ -99,31 +100,42 @@ export default function AssignmentsPage() {
     }
   };
 
-  const handleCreateAssignment = async () => {
+  const handleCreateAssignment = async (files = []) => {
     if (!newAssignment.title.trim() || !newAssignment.course) {
       showMsg('Please fill in course and title', 'warning');
       return;
     }
     try {
-      await createAssignment({ ...newAssignment, due_date: newAssignment.due_date || null });
+      await createAssignment({ ...newAssignment, due_date: newAssignment.due_date || null }, files);
       showMsg('Assignment published', 'success');
       setOpenCreateDialog(false);
       setNewAssignment({ course: courses[0]?.id || '', title: '', prompt_text: '', due_date: '' });
       fetchData();
     } catch (err) {
-      showMsg('Failed to create assignment', 'error');
+      showMsg(err.response?.data?.detail || 'Failed to create assignment', 'error');
     }
   };
 
-  const handleSaveEdit = async () => {
+  const handleSaveEdit = async (files = []) => {
     const { id, title, prompt_text, due_date } = editingAssignment;
     try {
-      await updateAssignment(id, { title, prompt_text, due_date: due_date || null });
+      await updateAssignment(id, { title, prompt_text, due_date: due_date || null }, files);
       showMsg('Assignment updated', 'success');
       setEditingAssignment(null);
       fetchData();
     } catch (err) {
-      showMsg('Could not update the assignment', 'error');
+      showMsg(err.response?.data?.detail || 'Could not update the assignment', 'error');
+    }
+  };
+
+  // Removing an already-saved instructions file happens right away (not on Save)
+  const handleRemoveAssignmentFile = async (file) => {
+    try {
+      await deleteAssignmentFile(editingAssignment.id, file.id);
+      setEditingAssignment((prev) => ({ ...prev, files: prev.files.filter((f) => f.id !== file.id) }));
+      fetchData();
+    } catch (err) {
+      showMsg('Could not remove the file', 'error');
     }
   };
 
@@ -190,6 +202,7 @@ export default function AssignmentsPage() {
                 title: assignment.title,
                 prompt_text: assignment.prompt_text,
                 due_date: toDateTimeInput(assignment.due_date),
+                files: assignment.files || [],
               })}
               onDelete={handleDeleteAssignment}
             />
@@ -226,6 +239,8 @@ export default function AssignmentsPage() {
           onChange={setEditingAssignment}
           onClose={() => setEditingAssignment(null)}
           onSubmit={handleSaveEdit}
+          existingFiles={editingAssignment.files}
+          onRemoveExistingFile={handleRemoveAssignmentFile}
         />
       )}
 

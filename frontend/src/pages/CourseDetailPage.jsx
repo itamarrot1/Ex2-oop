@@ -2,10 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
-  getCourses, getCourseStudents, enrollStudent,
+  getCourses, getCourseStudents, enrollStudent, markDiscussionSeen,
   getLectures, signAttendanceSound,
   downloadAttendanceCSV,
-  getAssignments, createAssignment, updateAssignment, deleteAssignment,
+  getAssignments, createAssignment, updateAssignment, deleteAssignment, deleteAssignmentFile,
   getSubmissions, createSubmission, compareSubmissions,
   getPolls, createPoll, respondToPoll, setPollOpen, deletePoll,
   getComments, createComment,
@@ -141,6 +141,15 @@ export default function CourseDetailPage() {
     }
   };
 
+  // Opening the Discussion tab marks its messages as read (and again when leaving it,
+  // so messages that arrived while it was open aren't counted as new on the dashboard)
+  useEffect(() => {
+    if (!course || tab !== 4) return undefined;
+    const markSeen = () => markDiscussionSeen(course.id).catch(() => {});
+    markSeen();
+    return markSeen;
+  }, [course, tab]);
+
   // Live updates: while the Polls or Discussion tab is open, re-fetch it every
   // 3 seconds so new votes and messages from others appear without a reload.
   const LIVE_TABS = [2, 4];
@@ -218,32 +227,43 @@ export default function CourseDetailPage() {
   };
 
   // ── Assignment Handlers ──
-  const handleCreateAssignment = async () => {
+  const handleCreateAssignment = async (files = []) => {
     try {
       await createAssignment({
         course: parseInt(id),
         title: newAssignment.title,
         prompt_text: newAssignment.prompt_text,
         due_date: newAssignment.due_date || null,
-      });
+      }, files);
       setOpenAssignDialog(false);
       setNewAssignment({ title: '', prompt_text: '', due_date: '' });
       loadTabData(1);
       showMsg('Assignment published', 'success');
     } catch (err) {
-      showMsg('Failed to create assignment', 'error');
+      showMsg(err.response?.data?.detail || 'Failed to create assignment', 'error');
     }
   };
 
-  const handleSaveAssignmentEdit = async () => {
+  const handleSaveAssignmentEdit = async (files = []) => {
     const { id: assignmentId, title, prompt_text, due_date } = editingAssignment;
     try {
-      await updateAssignment(assignmentId, { title, prompt_text, due_date: due_date || null });
+      await updateAssignment(assignmentId, { title, prompt_text, due_date: due_date || null }, files);
       showMsg('Assignment updated', 'success');
       setEditingAssignment(null);
       loadTabData(1);
     } catch (err) {
-      showMsg('Could not update the assignment', 'error');
+      showMsg(err.response?.data?.detail || 'Could not update the assignment', 'error');
+    }
+  };
+
+  // Removing an already-saved instructions file happens right away (not on Save)
+  const handleRemoveAssignmentFile = async (file) => {
+    try {
+      await deleteAssignmentFile(editingAssignment.id, file.id);
+      setEditingAssignment((prev) => ({ ...prev, files: prev.files.filter((f) => f.id !== file.id) }));
+      loadTabData(1);
+    } catch (err) {
+      showMsg('Could not remove the file', 'error');
     }
   };
 
@@ -257,14 +277,14 @@ export default function CourseDetailPage() {
     }
   };
 
-  const handleSubmitSolution = async () => {
-    if (!submissionText.trim() || !selectedAssignment) return;
+  const handleSubmitSolution = async (files = []) => {
+    if ((!submissionText.trim() && !files.length) || !selectedAssignment) return;
     setIsSubmitting(true);
     try {
       const res = await createSubmission({
         assignment: selectedAssignment.id,
         code_content: submissionText,
-      });
+      }, files);
       if (res.data.review_status === 'ready') {
         showMsg(`Submitted. Score: ${res.data.score}/100. See the feedback in Submissions.`, 'success');
       } else {
@@ -568,6 +588,7 @@ export default function CourseDetailPage() {
                     title: assignment.title,
                     prompt_text: assignment.prompt_text,
                     due_date: toDateTimeInput(assignment.due_date),
+                    files: assignment.files || [],
                   })}
                   onDelete={handleDeleteAssignment}
                 />
@@ -607,6 +628,8 @@ export default function CourseDetailPage() {
               onChange={setEditingAssignment}
               onClose={() => setEditingAssignment(null)}
               onSubmit={handleSaveAssignmentEdit}
+              existingFiles={editingAssignment.files}
+              onRemoveExistingFile={handleRemoveAssignmentFile}
             />
           )}
 

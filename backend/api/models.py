@@ -1,5 +1,7 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 import json
 
 
@@ -148,6 +150,46 @@ class Submission(models.Model):
         return f"{self.student.username} - {self.assignment.title}"
 
 
+class SubmissionFile(models.Model):
+    """A file (PDF / Word) attached to a submission, in addition to or instead of typed text."""
+    submission = models.ForeignKey(Submission, on_delete=models.CASCADE, related_name='files')
+    file = models.FileField(upload_to='submissions/%Y/%m/')
+    original_name = models.CharField(max_length=255)
+    size = models.PositiveIntegerField()
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'submission_files'
+        ordering = ['id']
+
+    def __str__(self):
+        return self.original_name
+
+
+class AssignmentFile(models.Model):
+    """A file (PDF / Word) the lecturer attached to an assignment: instructions, a worksheet, etc."""
+    assignment = models.ForeignKey(Assignment, on_delete=models.CASCADE, related_name='files')
+    file = models.FileField(upload_to='assignments/%Y/%m/')
+    original_name = models.CharField(max_length=255)
+    size = models.PositiveIntegerField()
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'assignment_files'
+        ordering = ['id']
+
+    def __str__(self):
+        return self.original_name
+
+
+@receiver(post_delete, sender=AssignmentFile)
+@receiver(post_delete, sender=SubmissionFile)
+def _delete_stored_file(sender, instance, **kwargs):
+    """Remove the file from disk when its row is deleted (also on cascade deletes)."""
+    if instance.file:
+        instance.file.delete(save=False)
+
+
 class Poll(models.Model):
     """A poll created by a lecturer during class."""
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='polls')
@@ -219,6 +261,17 @@ class Comment(models.Model):
 
     def __str__(self):
         return f"Comment by {self.student.username}"
+
+
+class DiscussionSeen(models.Model):
+    """When a user last opened a course's discussion — messages after this are "new" for them."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='discussions_seen')
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='discussion_seen_by')
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'discussion_seen'
+        unique_together = ('user', 'course')
 
 
 class AttendanceSession(models.Model):
