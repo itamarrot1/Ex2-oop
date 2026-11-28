@@ -68,6 +68,7 @@ Run as API requests with real tokens (the UI hides most of these actions, so the
 | SEC-10 | Student | Check in with an expired or wrong code | 400 | ✅ |
 | SEC-11 | Student | View the class comparison before submitting | 403 | ✅ |
 | SEC-12 | Lecturer | Score outside 0–100 | 400 | ✅ |
+| SEC-14 | Student | Read classmates' answers through the class comparison response | Only `id`, `score`, `submitted_at` returned | ✅ (answers and feedback were returned before; fixed) |
 | SEC-13 | Student | Edit/delete another student's comment via API | 403 | ❌ **Known issue** (README) |
 
 ---

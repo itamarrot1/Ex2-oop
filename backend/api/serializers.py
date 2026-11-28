@@ -193,11 +193,16 @@ class SubmissionSerializer(serializers.ModelSerializer):
 
 
 class AnonymousSubmissionSerializer(serializers.ModelSerializer):
-    """Serializer that hides student identity for anonymous comparison."""
+    """
+    Anonymous class comparison: only the score and date of each classmate's submission.
+    Never include the answer or the feedback here — this goes to other students, and the
+    UI hiding a field doesn't stop anyone from reading it in the network response.
+    (`id` is only used as a list key; it can't be used to open someone else's submission.)
+    """
     class Meta:
         model = Submission
-        fields = ['id', 'code_content', 'llm_feedback', 'score', 'submitted_at']
-        read_only_fields = ['id', 'submitted_at']
+        fields = ['id', 'score', 'submitted_at']
+        read_only_fields = fields
 
 
 class PollSerializer(serializers.ModelSerializer):
